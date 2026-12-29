@@ -56,7 +56,7 @@ On Linux, a headless server without a graphical session can run tests and the AP
 - Use the chat box below **Global conversation** to add your own message. Select **Add to conversation** or press `Ctrl+Enter`.
 - If a group discussion is active, your message is queued and shared after the AI currently responding finishes. If the group is idle, one fresh round is started so every AI can respond to you.
 - To start an open AI group discussion, enter a starting topic, choose the number of rounds, and select **Start conversation**. In every round, all active participants receive the shared transcript and choose whether to contribute. They can reply with `PASS` when they have nothing useful to add.
-- Participant calls are made sequentially to protect a local llama.cpp server from overload. Set rounds to `0` to continue without a limit until you select **Stop**.
+- Participant calls are made sequentially to protect a local llama.cpp server from overload. If one participant exceeds `ai.timeout_seconds`, the app records `TIMED OUT` and continues with the next participant. Other request failures still stop the group because they may affect the shared server or request format. Set rounds to `0` to continue without a limit until you select **Stop**.
 - Select **Stop** to stop before the next participant request. A response already in progress completes before stopping.
 - Enable **Log all output** to append prompts, responses, system notices, errors, start/stop events, and completion status to the selected file.
 - Use **Choose log...** to select a `.log` or `.txt` destination. Logging is off by default and appends to the file rather than replacing it.

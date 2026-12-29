@@ -11,6 +11,10 @@ class ChatError(RuntimeError):
     """Raised when the local AI server cannot complete a chat request."""
 
 
+class ChatTimeoutError(ChatError):
+    """Raised when an AI request exceeds its configured timeout."""
+
+
 @dataclass
 class ChatSession:
     name: str
@@ -77,11 +81,19 @@ class ChatSession:
             detail = exc.read().decode("utf-8", errors="replace")
             raise ChatError(f"AI server returned {exc.code}: {detail}") from exc
         except URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise ChatTimeoutError(
+                    f"{self.name} did not respond within {self.timeout_seconds:g} seconds."
+                ) from exc
             raise ChatError(
                 f"Cannot connect to {self.base_url}. Is the local AI server running?"
             ) from exc
-        except (TimeoutError, json.JSONDecodeError) as exc:
-            raise ChatError(f"Invalid or timed-out response from {self.base_url}: {exc}") from exc
+        except TimeoutError as exc:
+            raise ChatTimeoutError(
+                f"{self.name} did not respond within {self.timeout_seconds:g} seconds."
+            ) from exc
+        except json.JSONDecodeError as exc:
+            raise ChatError(f"Invalid response from {self.base_url}: {exc}") from exc
 
         if not isinstance(data, dict):
             raise ChatError("The AI server returned an invalid response object.")

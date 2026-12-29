@@ -12,7 +12,7 @@
     "chat.recent_messages_per_request": "Maximum number of shared group messages supplied to each AI request.",
     "ai.base_url": "Default OpenAI-compatible server URL for every participant.",
     "ai.model": "Optional default model ID sent to the server. Use an empty string for server default.",
-    "ai.timeout_seconds": "Maximum seconds to wait for one AI response.",
+    "ai.timeout_seconds": "Maximum seconds to wait for one AI response. A timed-out participant is skipped and the group moves to the next participant.",
     "ai.max_context_tokens": "Maximum estimated total context tokens per request.",
     "ai.max_output_tokens": "Tokens reserved for each AI response; must be below max_context_tokens.",
     "ai.temperature": "Sampling temperature from 0.0 to 2.0.",
@@ -43,8 +43,8 @@
   "ai": {
     "base_url": "http://127.0.0.1:8000",
     "model": "",
-    "timeout_seconds": 20,
-    "max_context_tokens": 40000,
+    "timeout_seconds": 30,
+    "max_context_tokens": 60000,
     "max_output_tokens": 8192,
     "temperature": 1.0,
     "reasoning_effort": "high"

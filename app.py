@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Callable
 
-from chat_client import ChatError, ChatSession
+from chat_client import ChatError, ChatSession, ChatTimeoutError
 from config import load_config
 
 
@@ -538,7 +538,18 @@ class AIChatApp(tk.Tk):
                         int(self.config["chat"]["recent_messages_per_request"]),
                     )
                     session.reset()
-                    response = session.send(group_prompt)
+                    try:
+                        response = session.send(group_prompt)
+                    except ChatTimeoutError as exc:
+                        self.after(
+                            0,
+                            self.display_message,
+                            panel,
+                            session.name,
+                            f"TIMED OUT: {exc}",
+                            "system",
+                        )
+                        continue
                     if self.is_pass_response(response):
                         self.after(0, self.display_message, panel, session.name, "PASS", "system")
                         continue

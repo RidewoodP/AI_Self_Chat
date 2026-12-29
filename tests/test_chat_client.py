@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from chat_client import ChatError, ChatSession
+from chat_client import ChatError, ChatSession, ChatTimeoutError
 
 
 class FakeResponse:
@@ -92,6 +92,11 @@ class ChatSessionTests(unittest.TestCase):
     def test_rejects_empty_message(self) -> None:
         with self.assertRaises(ChatError):
             ChatSession("AI One").send("   ")
+
+    @patch("chat_client.urlopen", side_effect=TimeoutError("timed out"))
+    def test_timeout_has_specific_error(self, _mock_urlopen) -> None:
+        with self.assertRaisesRegex(ChatTimeoutError, "within 3 seconds"):
+            ChatSession("AI One", timeout_seconds=3).send("Hello")
 
     def test_rejects_invalid_server_url_before_request(self) -> None:
         with self.assertRaisesRegex(ChatError, "http:// or https://"):

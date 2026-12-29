@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import AIChatApp, MAX_CHATTERS, MIN_CHATTERS
+from chat_client import ChatTimeoutError
 
 
 class GroupDiscussionTests(unittest.TestCase):
@@ -33,6 +34,43 @@ class GroupDiscussionTests(unittest.TestCase):
 
             app.rebuild_panels(MIN_CHATTERS - 1)
             self.assertEqual(len(app.panels), MIN_CHATTERS)
+        finally:
+            app.destroy()
+
+    def test_group_continues_after_chatter_timeout(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            first_session = Mock(name="first_session")
+            first_session.name = "AI One"
+            first_session.send.side_effect = ChatTimeoutError("AI One timed out")
+            second_session = Mock(name="second_session")
+            second_session.name = "AI Two"
+            second_session.send.return_value = "I can continue."
+            app.sessions = {
+                app.panels[0]: first_session,
+                app.panels[1]: second_session,
+            }
+            app.stop_event.clear()
+
+            with (
+                patch.object(
+                    app,
+                    "after",
+                    side_effect=lambda _delay, callback, *args: callback(*args),
+                ),
+                patch.object(app, "display_message") as display_message,
+                patch.object(app, "display_event"),
+                patch.object(app, "finish_work"),
+            ):
+                app._self_chat_worker("Topic", 1)
+
+            first_session.send.assert_called_once()
+            second_session.send.assert_called_once()
+            timeout_messages = [
+                call for call in display_message.call_args_list if "TIMED OUT" in call.args[2]
+            ]
+            self.assertEqual(len(timeout_messages), 1)
         finally:
             app.destroy()
 
