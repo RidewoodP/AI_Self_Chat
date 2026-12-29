@@ -3,15 +3,38 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ai-chat-room"
+name = "ai-self-chat"
 version = "0.1.0"
-description = "A two-connection local AI chat room with AI-to-AI conversation support."
+description = "A Tkinter group chat for 2 to 6 local AI participants, with shared context and human participation."
 readme = "README.md"
 requires-python = ">=3.11"
+authors = [
+    { name = "RidewoodP" },
+]
+keywords = ["ai", "chat", "llama.cpp", "local-llm", "openai-compatible", "tkinter"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/RidewoodP/AI_Self_Chat"
+Repository = "https://github.com/RidewoodP/AI_Self_Chat.git"
+Issues = "https://github.com/RidewoodP/AI_Self_Chat/issues"
+
 [project.scripts]
-ai-chat = "app:main"
+ai-self-chat = "app:main"
 
 [tool.setuptools]
-py-modules = ["app", "chat_client"]
+py-modules = ["app", "chat_client", "config"]

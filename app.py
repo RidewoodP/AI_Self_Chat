@@ -10,6 +10,12 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Callable
 
 from chat_client import ChatError, ChatSession
+from config import load_config
+
+
+MIN_CHATTERS = 2
+MAX_CHATTERS = 6
+CONFIG_PATH = Path(__file__).with_name("config.json")
 
 
 class ChatPanel(ttk.LabelFrame):
@@ -18,16 +24,20 @@ class ChatPanel(ttk.LabelFrame):
         master: tk.Misc,
         title: str,
         default_persona: str,
+        default_base_url: str,
+        default_model: str,
+        session_defaults: dict[str, object],
         on_send: Callable[["ChatPanel"], None],
         on_log: Callable[["ChatPanel", str, str], None],
     ) -> None:
         super().__init__(master, text=title, padding=10)
         self.on_send = on_send
         self.on_log = on_log
+        self.session_defaults = session_defaults
 
         self.name_var = tk.StringVar(value=title)
-        self.endpoint_var = tk.StringVar(value="http://127.0.0.1:8000")
-        self.model_var = tk.StringVar()
+        self.endpoint_var = tk.StringVar(value=default_base_url)
+        self.model_var = tk.StringVar(value=default_model)
         self.persona_var = tk.StringVar(value=default_persona)
 
         config = ttk.Frame(self)
@@ -73,6 +83,11 @@ class ChatPanel(ttk.LabelFrame):
             base_url=self.endpoint_var.get().strip(),
             model=self.model_var.get().strip() or None,
             system_prompt=self.persona.get("1.0", "end").strip(),
+            timeout_seconds=float(self.session_defaults["timeout_seconds"]),
+            max_context_tokens=int(self.session_defaults["max_context_tokens"]),
+            max_output_tokens=int(self.session_defaults["max_output_tokens"]),
+            temperature=float(self.session_defaults["temperature"]),
+            reasoning_effort=str(self.session_defaults["reasoning_effort"]),
         )
 
     def append_message(
@@ -143,9 +158,11 @@ class TranscriptView(ttk.LabelFrame):
 class AIChatApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("AI Chat Room")
-        self.geometry("1100x760")
-        self.minsize(820, 580)
+        self.config, self.config_warnings = load_config(CONFIG_PATH)
+        window_config = self.config["window"]
+        self.title(str(window_config["title"]))
+        self.geometry(f"{window_config['width']}x{window_config['height']}")
+        self.minsize(int(window_config["minimum_width"]), int(window_config["minimum_height"]))
 
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -153,18 +170,20 @@ class AIChatApp(tk.Tk):
         self.user_messages: queue.Queue[str] = queue.Queue()
         self.sessions: dict[ChatPanel, ChatSession] = {}
         self.status_var = tk.StringVar(value="Ready")
-        self.log_enabled = tk.BooleanVar(value=False)
-        self.log_path = tk.StringVar(value=str(Path(__file__).with_name("ai_chat.log")))
+        self.log_enabled = tk.BooleanVar(value=bool(self.config["logging"]["enabled"]))
+        self.log_path = tk.StringVar(value=str(self.config["logging"]["path"]))
         self.log_lock = threading.Lock()
 
         heading = ttk.Frame(self, padding=(12, 12, 12, 4))
         heading.pack(fill="x")
         ttk.Label(heading, text="AI Chat Room", font=("TkHeadingFont", 18, "bold")).pack(side="left")
         ttk.Button(heading, text="Open Web Chat", command=self.open_web_chat).pack(side="right")
-        self.participant_count = tk.IntVar(value=2)
+        self.min_chatters = MIN_CHATTERS
+        self.max_chatters = int(self.config["chat"]["max_chatters"])
+        self.participant_count = tk.IntVar(value=int(self.config["chat"]["initial_chatters"]))
         self.participant_dropdown = ttk.Combobox(
             heading,
-            values=(2, 3, 4, 5, 6),
+            values=tuple(range(self.min_chatters, self.max_chatters + 1)),
             textvariable=self.participant_count,
             width=4,
             state="readonly",
@@ -189,27 +208,19 @@ class AIChatApp(tk.Tk):
         self.panes = ttk.PanedWindow(chat_area, orient="horizontal")
         chat_area.add(self.panes, weight=3)
         self.panels: list[ChatPanel] = []
-        self.participant_names = ("AI One", "AI Two", "AI Three", "AI Four", "AI Five", "AI Six")
-        self.participant_personas = (
-            "You are curious, concise, and willing to challenge weak assumptions.",
-            "You are analytical, pragmatic, and ask precise follow-up questions.",
-            "You are creative, constructive, and introduce useful alternatives.",
-            "You look for risks, edge cases, and unsupported claims.",
-            "You synthesise differing viewpoints into clear conclusions.",
-            "You focus on concrete examples and testable next actions.",
-        )
-        self.rebuild_panels(2)
+        self.participant_defaults = self.config["participants"]
+        self.rebuild_panels(self.participant_count.get())
 
         controls = ttk.LabelFrame(self, text="Open AI group discussion", padding=10)
         controls.pack(fill="x", padx=12, pady=(0, 10))
         controls.columnconfigure(1, weight=1)
 
         ttk.Label(controls, text="Starting topic").grid(row=0, column=0, sticky="w", padx=(0, 8))
-        self.topic_var = tk.StringVar(value="Discuss whether AI agents should be allowed to modify local files.")
+        self.topic_var = tk.StringVar(value=str(self.config["chat"]["starting_topic"]))
         ttk.Entry(controls, textvariable=self.topic_var).grid(row=0, column=1, sticky="ew", padx=(0, 8))
 
         ttk.Label(controls, text="Rounds (0 = unlimited)").grid(row=0, column=2, padx=(0, 4))
-        self.turns_var = tk.StringVar(value="8")
+        self.turns_var = tk.StringVar(value=str(self.config["chat"]["rounds"]))
         turns = ttk.Spinbox(controls, from_=0, to=1000, width=7, textvariable=self.turns_var)
         turns.grid(row=0, column=3, padx=(0, 8))
 
@@ -229,14 +240,22 @@ class AIChatApp(tk.Tk):
         )
         ttk.Label(
             controls,
-            text="Per AI: 20K context | 8,192 output tokens | high reasoning | temperature 2.0",
+            text=(
+                f"Per AI: {self.config['ai']['max_context_tokens']:,} context | "
+                f"{self.config['ai']['max_output_tokens']:,} output tokens | "
+                f"{self.config['ai']['reasoning_effort']} reasoning | "
+                f"temperature {self.config['ai']['temperature']}"
+            ),
             foreground="#555555",
         ).grid(row=2, column=0, columnspan=6, sticky="w", pady=(8, 0))
 
         ttk.Label(self, textvariable=self.status_var, anchor="w").pack(fill="x", padx=12, pady=(0, 10))
         self.protocol("WM_DELETE_WINDOW", self.close)
+        if self.config_warnings:
+            self.after(0, self.show_config_warning)
 
     def rebuild_panels(self, count: int) -> None:
+        count = max(self.min_chatters, min(count, self.max_chatters))
         if count == len(self.panels):
             return
 
@@ -248,15 +267,26 @@ class AIChatApp(tk.Tk):
 
         while len(self.panels) < count:
             index = len(self.panels)
+            participant = (
+                self.participant_defaults[index]
+                if index < len(self.participant_defaults)
+                else {}
+            )
             panel = ChatPanel(
                 self.panes,
-                self.participant_names[index],
-                self.participant_personas[index],
+                str(participant.get("name") or f"AI {index + 1}"),
+                str(participant.get("persona") or "You are a helpful and thoughtful group participant."),
+                str(participant.get("base_url") or self.config["ai"]["base_url"]),
+                str(participant.get("model") or self.config["ai"]["model"]),
+                self.config["ai"],
                 self.send_manually,
                 self.log_message,
             )
             self.panels.append(panel)
             self.panes.add(panel, weight=1)
+
+    def show_config_warning(self) -> None:
+        messagebox.showwarning("Configuration warning", "\n\n".join(self.config_warnings))
 
     def change_participant_count(self, event: tk.Event[tk.Misc]) -> None:
         if self.worker and self.worker.is_alive():
@@ -456,8 +486,13 @@ class AIChatApp(tk.Tk):
             self.after(0, self.finish_work)
 
     @staticmethod
-    def build_group_prompt(topic: str, conversation: list[str], speaker_name: str) -> str:
-        recent_messages = "\n".join(conversation[-30:])
+    def build_group_prompt(
+        topic: str,
+        conversation: list[str],
+        speaker_name: str,
+        recent_limit: int = 30,
+    ) -> str:
+        recent_messages = "\n".join(conversation[-recent_limit:])
         return (
             "You are participating in a live group discussion. Every participant can see the "
             "same recent conversation and may contribute when useful. Add only new information, "
@@ -496,7 +531,12 @@ class AIChatApp(tk.Tk):
                         self.status_var.set,
                         f"Round {round_index + 1}/{round_label}: listening to {session.name}...",
                     )
-                    group_prompt = self.build_group_prompt(topic, conversation, session.name)
+                    group_prompt = self.build_group_prompt(
+                        topic,
+                        conversation,
+                        session.name,
+                        int(self.config["chat"]["recent_messages_per_request"]),
+                    )
                     session.reset()
                     response = session.send(group_prompt)
                     if self.is_pass_response(response):

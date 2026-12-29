@@ -1,33 +1,53 @@
 # AI Chat Room
 
-A compact Python/Tkinter desktop app for 2 to 6 independent AI chat sessions. It can alternate responses among all active participants so the AIs converse with one another.
+A compact Python/Tkinter desktop app for 2 or more independent AI chat sessions, limited by the configured `max_chatters` value. It can alternate responses among all active participants so the AIs converse with one another.
 
 ## Requirements
 
-- Python 3.11 or newer
+- Python 3.11 or newer with Tkinter support
+- A graphical desktop session (`DISPLAY` or Wayland on Linux)
 - A running OpenAI-compatible local model server with `/v1/chat/completions`
 - The default server URL is `http://127.0.0.1:8000`
 
-No third-party runtime packages are required.
+No third-party Python runtime packages are required. Windows Python distributions normally include Tkinter. Some Linux distributions package it separately:
+
+```bash
+# Debian/Ubuntu
+sudo apt install python3-tk
+
+# Fedora
+sudo dnf install python3-tkinter
+
+# Arch Linux
+sudo pacman -S tk
+```
+
+## Configuration
+
+The app reads `config.json` from the same directory as `app.py`. A missing, partial, or invalid file falls back to the built-in defaults; malformed JSON is reported in a warning dialog. The `_comments` object inside `config.json` documents every supported setting and is ignored by the loader.
+
+The configuration covers window sizing, participant limits and defaults, the starting topic and rounds, AI endpoint/model and generation limits, logging, and per-participant overrides. `MIN_CHATTERS` remains fixed at 2. To keep local server paths or sensitive settings private, replace or omit values as needed; do not commit credentials to the repository.
 
 ## Run
 
-From `AI_Chat`:
+From the project directory on Windows, Linux, or macOS:
 
-```powershell
+```shell
 python app.py
 ```
 
-Or install the project and use its command entry point:
+Or install the project and use its cross-platform command entry point:
 
-```powershell
+```shell
 python -m pip install -e .
-ai-chat
+ai-self-chat
 ```
+
+On Linux, a headless server without a graphical session can run tests and the API client, but cannot display the Tkinter window.
 
 ## Use
 
-- Use the **AI participants** dropdown to select between 2 and 6 AI panes.
+- Use the **AI participants** dropdown to select between 2 and the configured `chat.max_chatters` limit.
 - Configure each AI pane with its own name, server URL, optional model ID, and role/persona.
 - Each AI pane shows only that participant's own prompts and replies; the **Global conversation** pane shows all messages and status events.
 - Each request uses a 20,000-token total budget, reserving 8,192 tokens for output, with `reasoning_effort: high` and the maximum OpenAI-compatible temperature of `2.0`.
@@ -46,6 +66,6 @@ Each AI pane displays only its own conversation while maintaining independent co
 
 ## Test
 
-```powershell
+```shell
 python -m unittest discover -s tests -v
 ```

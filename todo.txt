@@ -1,4 +1,0 @@
-python app
-chatroom http://127.0.0.1:8000/#/
-allow two sepperate chat connections
-Start a chat, allow AI to converse with itself

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from app import AIChatApp
+from app import AIChatApp, MAX_CHATTERS, MIN_CHATTERS
 
 
 class GroupDiscussionTests(unittest.TestCase):
@@ -22,6 +22,19 @@ class GroupDiscussionTests(unittest.TestCase):
                 self.assertTrue(AIChatApp.is_pass_response(response))
 
         self.assertFalse(AIChatApp.is_pass_response("I have an additional point."))
+
+    def test_participant_limits_use_constants(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            values = tuple(int(value) for value in app.participant_dropdown.cget("values"))
+            self.assertEqual(values[0], MIN_CHATTERS)
+            self.assertEqual(values[-1], MAX_CHATTERS)
+
+            app.rebuild_panels(MIN_CHATTERS - 1)
+            self.assertEqual(len(app.panels), MIN_CHATTERS)
+        finally:
+            app.destroy()
 
     def test_queued_user_messages_join_shared_conversation(self) -> None:
         app = AIChatApp()
