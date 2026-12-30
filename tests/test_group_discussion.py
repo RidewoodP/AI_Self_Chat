@@ -19,12 +19,45 @@ class GroupDiscussionTests(unittest.TestCase):
         self.assertIn("AI One: Atlas looks memorable.", prompt)
         self.assertIn("Previous message to address:\nAI One: Atlas looks memorable.", prompt)
         self.assertIn("Your name: AI Two", prompt)
+        self.assertIn("Your role:", prompt)
+        self.assertIn("Do not sound like every other participant", prompt)
         self.assertIn("answer a question", prompt)
         self.assertIn("ask a relevant", prompt)
         self.assertIn("agree with a reason", prompt)
         self.assertIn("disagree with a reason", prompt)
         self.assertIn("add relevant", prompt)
         self.assertIn("exactly PASS", prompt)
+
+    def test_self_name_prefix_is_removed_without_changing_discussion(self) -> None:
+        self.assertEqual(
+            AIChatApp.remove_self_name_prefix("AI One: You're right, with one caveat.", "AI One"),
+            "You're right, with one caveat.",
+        )
+        self.assertEqual(
+            AIChatApp.remove_self_name_prefix("[AI One] says: I disagree.", "AI One"),
+            "I disagree.",
+        )
+        self.assertEqual(
+            AIChatApp.remove_self_name_prefix("AI Two: I disagree.", "AI One"),
+            "AI Two: I disagree.",
+        )
+        self.assertEqual(
+            AIChatApp.remove_self_name_prefix("You're right.", "AI One"),
+            "You're right.",
+        )
+
+    def test_roles_are_explicit_in_group_prompts(self) -> None:
+        conversation = ["Topic: Debate", "AI One: A starting point."]
+        cautious = AIChatApp.build_group_prompt(
+            "Debate", conversation, "AI One", speaker_role="Be cautious and challenge claims."
+        )
+        creative = AIChatApp.build_group_prompt(
+            "Debate", conversation, "AI Two", speaker_role="Be creative and propose alternatives."
+        )
+
+        self.assertIn("Be cautious and challenge claims.", cautious)
+        self.assertIn("Be creative and propose alternatives.", creative)
+        self.assertNotEqual(cautious, creative)
 
     def test_repeated_responses_are_detected(self) -> None:
         conversation = [

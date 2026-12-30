@@ -270,8 +270,6 @@ class AIChatApp(tk.Tk):
             width=4,
             state="readonly",
         )
-        self.participant_dropdown.pack(side="right", padx=(0, 6))
-        ttk.Label(heading, text="AI participants").pack(side="right", padx=(0, 6))
         self.participant_dropdown.bind("<<ComboboxSelected>>", self.change_participant_count)
 
         self.concurrent_requests = tk.IntVar(
@@ -289,12 +287,15 @@ class AIChatApp(tk.Tk):
         )
         self.concurrent_dropdown.pack(side="right", padx=(0, 6))
         ttk.Label(heading, text="Concurrent requests").pack(side="right", padx=(0, 6))
+        self.participant_dropdown.pack(side="right", padx=(0, 6))
+        ttk.Label(heading, text="AI participants").pack(side="right", padx=(0, 6))
 
         self.concurrency_warning = ttk.Label(
             heading,
             text="More than 2 may adversely affect the AI server.",
             foreground="#a33a00",
         )
+
         self.concurrency_warning.pack(side="right", padx=(0, 6))
         self.concurrent_dropdown.bind("<<ComboboxSelected>>", self.change_concurrency)
         self.update_concurrency_warning()
@@ -705,6 +706,7 @@ class AIChatApp(tk.Tk):
         conversation: list[str],
         speaker_name: str,
         recent_limit: int = 30,
+        speaker_role: str = "",
     ) -> str:
         previous_message = conversation[-1] if conversation else f"Topic: {topic}"
         recent_messages = "\n".join(conversation[-recent_limit:])
@@ -717,10 +719,24 @@ class AIChatApp(tk.Tk):
             "new. If a useful response would repeat existing content, reply with exactly PASS; "
             f"otherwise do not use PASS.\n\n"
             f"Your name: {speaker_name}\n"
+            f"Your role: {speaker_role.strip() or 'A helpful, independent group participant.'}\n"
+            "Follow your role when choosing what to answer, question, support, challenge, or add. "
+            "Do not sound like every other participant.\n\n"
             f"Topic: {topic}\n"
             f"Previous message to address:\n{previous_message}\n\n"
             f"Recent conversation:\n{recent_messages or '(no contributions yet)'}"
         )
+
+    @staticmethod
+    def remove_self_name_prefix(response: str, speaker_name: str) -> str:
+        name = re.escape(speaker_name.strip())
+        if not name:
+            return response.strip()
+        prefix_pattern = (
+            rf"^\s*(?:\[\s*)?{name}(?:\s*\])?\s*"
+            r"(?:says\s*:?|:\s*|-\s*)"
+        )
+        return re.sub(prefix_pattern, "", response, count=1, flags=re.IGNORECASE).strip()
 
     @staticmethod
     def is_pass_response(response: str) -> bool:
@@ -777,6 +793,7 @@ class AIChatApp(tk.Tk):
                 list(conversation),
                 session.name,
                 int(self.config["chat"]["recent_messages_per_request"]),
+                session.system_prompt,
             )
         self.queue_ui(panel.set_status, "thinking")
         return session.send(prompt)
@@ -870,6 +887,8 @@ class AIChatApp(tk.Tk):
 
                                 if result is None:
                                     continue
+                                if not isinstance(result, (ChatTimeoutError, ChatResponseFormatError)):
+                                    result = self.remove_self_name_prefix(result, session.name)
                                 if isinstance(result, ChatTimeoutError):
                                     queue_group_update(panel.set_status, "timeout")
                                     continue
