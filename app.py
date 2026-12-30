@@ -588,9 +588,10 @@ class AIChatApp(tk.Tk):
             "You are participating in a live group discussion. Respond directly to the previous "
             "message. Choose exactly one response mode that fits: answer a question, ask a relevant "
             "follow-up question, agree with a reason, disagree with a reason, or add relevant "
-            "information. Do not merely repeat or summarise the conversation. Keep the response "
-            "brief and say what is new. If none of these modes is relevant or possible, reply with "
-            f"exactly PASS; otherwise do not use PASS.\n\n"
+            "information. Do not repeat or rephrase the previous message or any recent statement. "
+            "Do not merely summarise the conversation. Keep the response brief and state what is "
+            "new. If a useful response would repeat existing content, reply with exactly PASS; "
+            f"otherwise do not use PASS.\n\n"
             f"Your name: {speaker_name}\n"
             f"Topic: {topic}\n"
             f"Previous message to address:\n{previous_message}\n\n"
@@ -601,6 +602,35 @@ class AIChatApp(tk.Tk):
     def is_pass_response(response: str) -> bool:
         normalized = response.strip().upper().rstrip(".! ")
         return normalized in {"PASS", "[PASS]", "NO CONTRIBUTION", "NO RESPONSE"}
+
+    @staticmethod
+    def is_repeated_response(response: str, conversation: list[str]) -> bool:
+        import re
+        from difflib import SequenceMatcher
+
+        def normalized_words(text: str) -> set[str]:
+            return set(re.findall(r"[a-z0-9]+", text.casefold()))
+
+        candidate = response.casefold().strip()
+        if not candidate:
+            return True
+
+        candidate_words = normalized_words(candidate)
+        for prior in conversation[-8:]:
+            prior_text = prior.partition(":")[2].strip() or prior
+            normalized_prior = prior_text.casefold().strip()
+            if candidate == normalized_prior:
+                return True
+            if SequenceMatcher(None, candidate, normalized_prior).ratio() >= 0.88:
+                return True
+
+            prior_words = normalized_words(normalized_prior)
+            if candidate_words and prior_words:
+                overlap = len(candidate_words & prior_words) / len(candidate_words | prior_words)
+                new_words = candidate_words - prior_words
+                if overlap >= 0.75 and len(new_words) <= 2:
+                    return True
+        return False
 
     def _send_group_request(
         self,
@@ -685,7 +715,9 @@ class AIChatApp(tk.Tk):
                             if isinstance(result, ChatTimeoutError):
                                 self.after(0, panel.set_status, "timeout")
                                 continue
-                            if self.is_pass_response(result):
+                            if self.is_pass_response(result) or self.is_repeated_response(
+                                result, conversation
+                            ):
                                 self.after(0, self.display_message, panel, session.name, "PASS", "system")
                                 self.after(0, panel.set_status, "done")
                                 continue

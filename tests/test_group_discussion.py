@@ -24,6 +24,29 @@ class GroupDiscussionTests(unittest.TestCase):
         self.assertIn("add relevant", prompt)
         self.assertIn("exactly PASS", prompt)
 
+    def test_repeated_responses_are_detected(self) -> None:
+        conversation = [
+            "Topic: Project risk",
+            "AI One: We should add tests before releasing the project.",
+        ]
+
+        self.assertTrue(
+            AIChatApp.is_repeated_response(
+                "We should add tests before releasing the project.", conversation
+            )
+        )
+        self.assertTrue(
+            AIChatApp.is_repeated_response(
+                "Before releasing the project, we should add tests.", conversation
+            )
+        )
+        self.assertFalse(
+            AIChatApp.is_repeated_response(
+                "Tests should also cover rollback failures, not only normal releases.",
+                conversation,
+            )
+        )
+
     def test_pass_response_variants_are_ignored(self) -> None:
         for response in ("PASS", "[PASS]", "pass.", "No contribution"):
             with self.subTest(response=response):
