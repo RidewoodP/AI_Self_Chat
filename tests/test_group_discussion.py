@@ -15,8 +15,14 @@ class GroupDiscussionTests(unittest.TestCase):
         )
 
         self.assertIn("AI One: Atlas looks memorable.", prompt)
-        self.assertIn("AI Two", prompt)
-        self.assertIn("PASS", prompt)
+        self.assertIn("Previous message to address:\nAI One: Atlas looks memorable.", prompt)
+        self.assertIn("Your name: AI Two", prompt)
+        self.assertIn("answer a question", prompt)
+        self.assertIn("ask a relevant", prompt)
+        self.assertIn("agree with a reason", prompt)
+        self.assertIn("disagree with a reason", prompt)
+        self.assertIn("add relevant", prompt)
+        self.assertIn("exactly PASS", prompt)
 
     def test_pass_response_variants_are_ignored(self) -> None:
         for response in ("PASS", "[PASS]", "pass.", "No contribution"):
@@ -64,6 +70,7 @@ class GroupDiscussionTests(unittest.TestCase):
                     "after",
                     side_effect=lambda _delay, callback, *args: callback(*args),
                 ),
+                patch("app.ChatPanel.set_status"),
                 patch.object(app, "display_message"),
                 patch.object(app, "display_event"),
                 patch.object(app, "finish_work"),
@@ -72,6 +79,35 @@ class GroupDiscussionTests(unittest.TestCase):
 
             for session in sessions:
                 session.send.assert_called_once()
+        finally:
+            app.destroy()
+
+    def test_random_start_delays_stay_within_two_second_window(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            sessions = []
+            for index, panel in enumerate(app.panels):
+                session = Mock(name=f"session_{index}")
+                session.name = f"AI {index + 1}"
+                session.send.return_value = "Reply"
+                sessions.append(session)
+            app.sessions = dict(zip(app.panels, sessions))
+            app.config["chat"]["max_concurrent_requests"] = 2
+            app.concurrent_requests.set(2)
+            app.stop_event.clear()
+
+            delays = []
+            with (
+                patch("app.random.uniform", side_effect=lambda low, high: delays.append((low, high)) or high),
+                patch.object(app, "_send_group_request", return_value="Reply"),
+                patch.object(app, "after"),
+                patch.object(app, "finish_work"),
+            ):
+                app._self_chat_worker("Topic", 1)
+
+            self.assertTrue(delays)
+            self.assertTrue(all(0.0 <= low <= high <= 2.0 for low, high in delays))
         finally:
             app.destroy()
 
@@ -97,6 +133,7 @@ class GroupDiscussionTests(unittest.TestCase):
                     "after",
                     side_effect=lambda _delay, callback, *args: callback(*args),
                 ),
+                patch("app.ChatPanel.set_status"),
                 patch.object(app, "display_message") as display_message,
                 patch.object(app, "display_event"),
                 patch.object(app, "finish_work"),
@@ -108,8 +145,7 @@ class GroupDiscussionTests(unittest.TestCase):
             timeout_messages = [
                 call for call in display_message.call_args_list if "TIMED OUT" in call.args[2]
             ]
-            self.assertEqual(len(timeout_messages), 1)
-            self.assertFalse(timeout_messages[0].args[4])
+            self.assertEqual(len(timeout_messages), 0)
         finally:
             app.destroy()
 
