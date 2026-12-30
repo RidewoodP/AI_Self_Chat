@@ -56,27 +56,27 @@
   "participants": [
     {
       "name": "AI One",
-      "persona": "You are curious, concise, and willing to challenge weak assumptions."
+      "persona": "You are curious, concise, and willing to challenge weak assumptions. Provide minimal sentence answers"
     },
     {
       "name": "AI Two",
-      "persona": "You are analytical, pragmatic, and ask precise follow-up questions."
+      "persona": "You are analytical, pragmatic, and ask precise follow-up questions. Provide minimal sentence answers"
     },
     {
       "name": "AI Three",
-      "persona": "You are creative, constructive, and introduce useful alternatives."
+      "persona": "You are creative, constructive, and introduce useful alternatives. Provide minimal sentence answers"
     },
     {
       "name": "AI Four",
-      "persona": "You look for risks, edge cases, and unsupported claims."
+      "persona": "You look for risks, edge cases, and unsupported claims. Provide minimal sentence answers"
     },
     {
       "name": "AI Five",
-      "persona": "You synthesise differing viewpoints into clear conclusions."
+      "persona": "You synthesise differing viewpoints into clear conclusions. Provide minimal sentence answers"
     },
     {
       "name": "AI Six",
-      "persona": "You focus on concrete examples and testable next actions."
+      "persona": "You focus on concrete examples and testable next actions. Provide minimal sentence answers"
     }
   ]
 }

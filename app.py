@@ -56,6 +56,23 @@ class ChatPanel(ttk.LabelFrame):
         persona.grid(row=3, column=1, sticky="ew", pady=2)
         self.persona = persona
 
+        # Context token limit per panel – default from the global config.
+        self.context_var = tk.IntVar(value=int(self.session_defaults["max_context_tokens"]))
+        ttk.Label(config, text="Context (tokens)").grid(
+            row=4,
+            column=0,
+            sticky="w",
+            padx=(0, 6),
+            pady=2,
+        )
+        ttk.Spinbox(
+            config,
+            from_=1000,
+            to=200000,
+            increment=500,
+            textvariable=self.context_var,
+        ).grid(row=4, column=1, sticky="ew", pady=2)
+
         self.transcript = scrolledtext.ScrolledText(
             self,
             height=20,
@@ -84,7 +101,7 @@ class ChatPanel(ttk.LabelFrame):
             model=self.model_var.get().strip() or None,
             system_prompt=self.persona.get("1.0", "end").strip(),
             timeout_seconds=float(self.session_defaults["timeout_seconds"]),
-            max_context_tokens=int(self.session_defaults["max_context_tokens"]),
+            max_context_tokens=int(self.context_var.get()),
             max_output_tokens=int(self.session_defaults["max_output_tokens"]),
             temperature=float(self.session_defaults["temperature"]),
             reasoning_effort=str(self.session_defaults["reasoning_effort"]),
