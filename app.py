@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import random
 import re
+import sys
 import threading
 import tkinter as tk
 import webbrowser
@@ -971,7 +972,20 @@ class AIChatApp(tk.Tk):
 
 
 def main() -> None:
-    AIChatApp().mainloop()
+    try:
+        app = AIChatApp()
+    except tk.TclError as exc:
+        message = str(exc)
+        if "no display name" not in message.lower() and "couldn't connect to display" not in message.lower():
+            raise
+        print(
+            "Unable to start AI Self Chat because no graphical display is available.\n"
+            "Run it from a desktop session, set DISPLAY with X11 forwarding, or use "
+            "`xvfb-run -a python3 ./app.py` for a virtual display.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None
+    app.mainloop()
 
 
 if __name__ == "__main__":
