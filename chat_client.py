@@ -119,7 +119,7 @@ class ChatSession:
             self.system_prompt, system_budget, preserve_start=True
         )
         newest_message["content"] = self._truncate_to_token_budget(
-            user_message, newest_budget, preserve_start=False
+            user_message, newest_budget, preserve_start=True
         )
         return [system_message, newest_message]
 
@@ -179,8 +179,6 @@ class ChatSession:
         if isinstance(content, str) and content.strip():
             return content.strip()
 
-        reasoning = message.get("reasoning_content")
-        if isinstance(reasoning, str) and reasoning.strip():
-            return reasoning.strip()
-
-        raise ChatError("The AI returned an empty message. Increase max_tokens.")
+        raise ChatError(
+            "The AI returned no final content. Increase max_tokens or lower the reasoning budget."
+        )

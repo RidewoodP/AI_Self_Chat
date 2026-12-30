@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import queue
 import random
+import re
 import threading
 import tkinter as tk
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Callable
@@ -30,6 +33,7 @@ class ChatPanel(ttk.LabelFrame):
         default_base_url: str,
         default_model: str,
         session_defaults: dict[str, object],
+        visible_message_limit: int,
         on_send: Callable[["ChatPanel"], None],
         on_log: Callable[["ChatPanel", str, str], None],
     ) -> None:
@@ -37,6 +41,8 @@ class ChatPanel(ttk.LabelFrame):
         self.on_send = on_send
         self.on_log = on_log
         self.session_defaults = session_defaults
+        self.visible_message_limit = visible_message_limit
+        self.messages: deque[tuple[str, str, str | None]] = deque()
 
         self.name_var = tk.StringVar(value=title)
         self.endpoint_var = tk.StringVar(value=default_base_url)
@@ -131,9 +137,14 @@ class ChatPanel(ttk.LabelFrame):
         tag: str | None = None,
         log_output: bool = True,
     ) -> None:
+        self.messages.append((speaker, message, tag))
+        while len(self.messages) > self.visible_message_limit:
+            self.messages.popleft()
         self.transcript.configure(state="normal")
-        self.transcript.insert("end", f"{speaker}: ", "speaker")
-        self.transcript.insert("end", f"{message}\n\n", tag)
+        self.transcript.delete("1.0", "end")
+        for stored_speaker, stored_message, stored_tag in self.messages:
+            self.transcript.insert("end", f"{stored_speaker}: ", "speaker")
+            self.transcript.insert("end", f"{stored_message}\n\n", stored_tag)
         self.transcript.see("end")
         self.transcript.configure(state="disabled")
         if log_output:
@@ -143,6 +154,7 @@ class ChatPanel(ttk.LabelFrame):
         self.append_message("System", message, "system", log_output)
 
     def clear(self) -> None:
+        self.messages.clear()
         self.transcript.configure(state="normal")
         self.transcript.delete("1.0", "end")
         self.transcript.configure(state="disabled")
@@ -175,8 +187,10 @@ class ChatPanel(ttk.LabelFrame):
 
 
 class TranscriptView(ttk.LabelFrame):
-    def __init__(self, master: tk.Misc, title: str) -> None:
+    def __init__(self, master: tk.Misc, title: str, visible_message_limit: int) -> None:
         super().__init__(master, text=title, padding=10)
+        self.visible_message_limit = visible_message_limit
+        self.messages: deque[tuple[str, str, str | None]] = deque()
         self.transcript = scrolledtext.ScrolledText(
             self,
             height=7,
@@ -190,13 +204,19 @@ class TranscriptView(ttk.LabelFrame):
         self.transcript.tag_configure("system", foreground="#666666", font=("TkDefaultFont", 9, "italic"))
 
     def append_message(self, speaker: str, message: str, tag: str | None = None) -> None:
+        self.messages.append((speaker, message, tag))
+        while len(self.messages) > self.visible_message_limit:
+            self.messages.popleft()
         self.transcript.configure(state="normal")
-        self.transcript.insert("end", f"{speaker}: ", "speaker")
-        self.transcript.insert("end", f"{message}\n\n", tag)
+        self.transcript.delete("1.0", "end")
+        for stored_speaker, stored_message, stored_tag in self.messages:
+            self.transcript.insert("end", f"{stored_speaker}: ", "speaker")
+            self.transcript.insert("end", f"{stored_message}\n\n", stored_tag)
         self.transcript.see("end")
         self.transcript.configure(state="disabled")
 
     def clear(self) -> None:
+        self.messages.clear()
         self.transcript.configure(state="normal")
         self.transcript.delete("1.0", "end")
         self.transcript.configure(state="disabled")
@@ -213,8 +233,10 @@ class AIChatApp(tk.Tk):
 
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
+        self.closing = False
         self.group_chat_running = False
         self.user_messages: queue.Queue[str] = queue.Queue()
+        self.ui_events: queue.Queue[tuple[Callable[..., object], tuple[object, ...]]] = queue.Queue()
         self.sessions: dict[ChatPanel, ChatSession] = {}
         self.status_var = tk.StringVar(value="Ready")
         self.log_enabled = tk.BooleanVar(value=bool(self.config["logging"]["enabled"]))
@@ -240,7 +262,10 @@ class AIChatApp(tk.Tk):
         self.participant_dropdown.bind("<<ComboboxSelected>>", self.change_participant_count)
 
         self.concurrent_requests = tk.IntVar(
-            value=int(self.config["chat"]["max_concurrent_requests"])
+            value=min(
+                int(self.config["chat"]["max_concurrent_requests"]),
+                self.participant_count.get(),
+            )
         )
         self.concurrent_dropdown = ttk.Combobox(
             heading,
@@ -263,7 +288,11 @@ class AIChatApp(tk.Tk):
 
         chat_area = ttk.PanedWindow(self, orient="vertical")
         chat_area.pack(fill="both", expand=True, padx=12, pady=8)
-        self.global_view = TranscriptView(chat_area, "Global conversation")
+        self.global_view = TranscriptView(
+            chat_area,
+            "Global conversation",
+            int(self.config["chat"]["max_visible_messages"]),
+        )
         chat_area.add(self.global_view, weight=2)
         user_composer = ttk.Frame(self.global_view)
         user_composer.pack(fill="x", pady=(8, 0))
@@ -307,22 +336,38 @@ class AIChatApp(tk.Tk):
         ttk.Button(controls, text="Choose log...", command=self.choose_log_file).grid(
             row=1, column=4, columnspan=2, sticky="ew", pady=(10, 0)
         )
+        self.settings_summary = tk.StringVar()
         ttk.Label(
             controls,
-            text=(
-                f"Per AI: {self.config['ai']['max_context_tokens']:,} context | "
-                f"{self.config['ai']['max_output_tokens']:,} output tokens | "
-                f"{self.config['ai']['reasoning_effort']} reasoning | "
-                f"temperature {self.config['ai']['temperature']} | "
-                f"concurrent requests {self.config['chat']['max_concurrent_requests']}"
-            ),
+            textvariable=self.settings_summary,
             foreground="#555555",
         ).grid(row=2, column=0, columnspan=6, sticky="w", pady=(8, 0))
+        self.update_settings_summary()
 
         ttk.Label(self, textvariable=self.status_var, anchor="w").pack(fill="x", padx=12, pady=(0, 10))
         self.protocol("WM_DELETE_WINDOW", self.close)
         if self.config_warnings:
             self.after(0, self.show_config_warning)
+        self.after(25, self.poll_ui_events)
+
+    def queue_ui(self, callback: Callable[..., object], *args: object) -> None:
+        if not self.closing:
+            self.ui_events.put((callback, args))
+
+    def poll_ui_events(self) -> None:
+        if self.closing:
+            return
+        try:
+            while True:
+                callback, args = self.ui_events.get_nowait()
+                try:
+                    callback(*args)
+                except Exception as exc:
+                    self.status_var.set(f"UI update failed: {exc}")
+        except queue.Empty:
+            pass
+        if not self.closing:
+            self.after(25, self.poll_ui_events)
 
     def rebuild_panels(self, count: int) -> None:
         count = max(self.min_chatters, min(count, self.max_chatters))
@@ -349,6 +394,7 @@ class AIChatApp(tk.Tk):
                 str(participant.get("base_url") or self.config["ai"]["base_url"]),
                 str(participant.get("model") or self.config["ai"]["model"]),
                 self.config["ai"],
+                int(self.config["chat"]["max_visible_messages"]),
                 self.send_manually,
                 self.log_message,
             )
@@ -366,11 +412,24 @@ class AIChatApp(tk.Tk):
         selected = min(self.concurrent_requests.get(), len(self.panels))
         self.concurrent_requests.set(max(1, selected))
         self.update_concurrency_warning()
+        self.update_settings_summary()
         self.status_var.set(f"Ready for {len(self.panels)} AI participants")
 
     def change_concurrency(self, event: tk.Event[tk.Misc]) -> None:
         self.concurrent_requests.set(min(self.concurrent_requests.get(), len(self.panels)))
         self.update_concurrency_warning()
+        self.update_settings_summary()
+
+    def update_settings_summary(self) -> None:
+        if not hasattr(self, "settings_summary"):
+            return
+        self.settings_summary.set(
+            f"Per AI: {self.config['ai']['max_context_tokens']:,} context | "
+            f"{self.config['ai']['max_output_tokens']:,} output tokens | "
+            f"{self.config['ai']['reasoning_effort']} reasoning | "
+            f"temperature {self.config['ai']['temperature']} | "
+            f"concurrent requests {self.concurrent_requests.get()}"
+        )
 
     def update_concurrency_warning(self) -> None:
         self.concurrency_warning.pack_forget()
@@ -537,11 +596,29 @@ class AIChatApp(tk.Tk):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.now().isoformat(timespec="seconds")
-            with self.log_lock, path.open("a", encoding="utf-8") as log_file:
-                log_file.write(f"{timestamp} {message}\n")
+            with self.log_lock:
+                self.rotate_log_if_needed(path)
+                with path.open("a", encoding="utf-8") as log_file:
+                    log_file.write(f"{timestamp} {message}\n")
         except OSError as exc:
             self.log_enabled.set(False)
             messagebox.showerror("Logging failed", f"Could not write to {path}:\n{exc}")
+
+    def rotate_log_if_needed(self, path: Path) -> None:
+        max_bytes = int(self.config["logging"]["max_bytes"])
+        backups = int(self.config["logging"]["backups"])
+        if not path.exists() or path.stat().st_size < max_bytes:
+            return
+        if backups == 0:
+            path.unlink()
+            return
+        for index in range(backups, 0, -1):
+            destination = path.with_name(f"{path.name}.{index}")
+            source = path.with_name(f"{path.name}.{index - 1}") if index > 1 else path
+            if destination.exists():
+                destination.unlink()
+            if source.exists():
+                source.replace(destination)
 
     def get_session(self, panel: ChatPanel, reset: bool) -> ChatSession:
         session = self.sessions.get(panel)
@@ -550,6 +627,12 @@ class AIChatApp(tk.Tk):
             self.sessions[panel] = session
         return session
 
+    def trim_conversation(self, conversation: list[str]) -> None:
+        limit = int(self.config["chat"]["max_in_memory_messages"])
+        overflow = len(conversation) - limit
+        if overflow > 0:
+            del conversation[:overflow]
+
     def drain_user_messages(self, conversation: list[str]) -> None:
         while True:
             try:
@@ -557,23 +640,24 @@ class AIChatApp(tk.Tk):
             except queue.Empty:
                 return
             conversation.append(f"User: {message}")
-            self.after(0, self.global_view.append_message, "You", message)
-            self.after(0, self.log_event, f"User joined the conversation: {message}")
+            self.trim_conversation(conversation)
+            self.queue_ui(self.global_view.append_message, "You", message)
+            self.queue_ui(self.log_event, f"User joined the conversation: {message}")
 
     def _manual_worker(self, panel: ChatPanel, session: ChatSession, prompt: str) -> None:
         try:
             response = session.send(prompt)
-            self.after(0, self.display_message, panel, session.name, response)
-            self.after(0, panel.set_status, "ready")
-            self.after(0, self.status_var.set, "Ready")
-        except ChatTimeoutError as exc:
-            self.after(0, panel.set_status, "timeout")
-            self.after(0, self.status_var.set, f"{session.name} timed out.")
+            self.queue_ui(self.display_message, panel, session.name, response)
+            self.queue_ui(panel.set_status, "ready")
+            self.queue_ui(self.status_var.set, "Ready")
+        except ChatTimeoutError:
+            self.queue_ui(panel.set_status, "timeout")
+            self.queue_ui(self.status_var.set, f"{session.name} timed out.")
         except ChatError as exc:
-            self.after(0, panel.set_status, "ready")
-            self.after(0, self.show_worker_error, str(exc))
+            self.queue_ui(panel.set_status, "ready")
+            self.queue_ui(self.show_worker_error, str(exc))
         finally:
-            self.after(0, self.finish_work)
+            self.queue_ui(self.finish_work)
 
     @staticmethod
     def build_group_prompt(
@@ -605,9 +689,6 @@ class AIChatApp(tk.Tk):
 
     @staticmethod
     def is_repeated_response(response: str, conversation: list[str]) -> bool:
-        import re
-        from difflib import SequenceMatcher
-
         def normalized_words(text: str) -> set[str]:
             return set(re.findall(r"[a-z0-9]+", text.casefold()))
 
@@ -636,18 +717,28 @@ class AIChatApp(tk.Tk):
         self,
         panel: ChatPanel,
         session: ChatSession,
-        prompt: str,
+        topic: str,
+        conversation: list[str],
+        conversation_lock: threading.Lock,
         delay_seconds: float,
     ) -> str | None:
         if self.stop_event.wait(delay_seconds):
             return None
         session.reset()
-        self.after(0, panel.set_status, "thinking")
+        with conversation_lock:
+            prompt = self.build_group_prompt(
+                topic,
+                list(conversation),
+                session.name,
+                int(self.config["chat"]["recent_messages_per_request"]),
+            )
+        self.queue_ui(panel.set_status, "thinking")
         return session.send(prompt)
 
     def _self_chat_worker(self, topic: str, rounds: int) -> None:
         panels = tuple(self.panels)
         conversation = [f"Topic: {topic}"]
+        conversation_lock = threading.Lock()
         concurrency = min(
             self.concurrent_requests.get(),
             len(panels),
@@ -672,71 +763,92 @@ class AIChatApp(tk.Tk):
                         break
                     self.drain_user_messages(conversation)
                     batch = ordered_panels[batch_start : batch_start + concurrency]
-                    batch_conversation = list(conversation)
                     round_label = "unlimited" if rounds == 0 else str(rounds)
                     names = ", ".join(self.sessions[panel].name for panel in batch)
-                    self.after(
-                        0,
+                    self.queue_ui(
                         self.status_var.set,
                         f"Round {round_index + 1}/{round_label}: waiting for {names}...",
                     )
 
                     futures = {}
-                    with ThreadPoolExecutor(max_workers=len(batch)) as executor:
+                    executor = ThreadPoolExecutor(max_workers=len(batch))
+                    try:
                         for panel in batch:
                             session = self.sessions[panel]
-                            group_prompt = self.build_group_prompt(
-                                topic,
-                                batch_conversation,
-                                session.name,
-                                int(self.config["chat"]["recent_messages_per_request"]),
-                            )
                             delay = random.uniform(0.0, start_window)
                             futures[
                                 executor.submit(
                                     self._send_group_request,
                                     panel,
                                     session,
-                                    group_prompt,
+                                    topic,
+                                    conversation,
+                                    conversation_lock,
                                     delay,
                                 )
                             ] = panel
 
-                        for future in as_completed(futures):
-                            panel = futures[future]
-                            session = self.sessions[panel]
-                            try:
-                                result = future.result()
-                            except ChatTimeoutError as exc:
-                                result = exc
+                        pending = set(futures)
+                        while pending and not self.stop_event.is_set():
+                            done, pending = wait(
+                                pending,
+                                timeout=0.1,
+                                return_when=FIRST_COMPLETED,
+                            )
+                            for future in done:
+                                panel = futures[future]
+                                session = self.sessions[panel]
+                                try:
+                                    result = future.result()
+                                except ChatTimeoutError as exc:
+                                    result = exc
+                                except ChatError:
+                                    raise
+                                except Exception as exc:
+                                    raise ChatError(
+                                        f"Unexpected error from {session.name}: {exc}"
+                                    ) from exc
 
-                            if result is None:
-                                continue
-                            if isinstance(result, ChatTimeoutError):
-                                self.after(0, panel.set_status, "timeout")
-                                continue
-                            if self.is_pass_response(result) or self.is_repeated_response(
-                                result, conversation
-                            ):
-                                self.after(0, self.display_message, panel, session.name, "PASS", "system")
-                                self.after(0, panel.set_status, "done")
-                                continue
+                                if result is None:
+                                    continue
+                                if isinstance(result, ChatTimeoutError):
+                                    self.queue_ui(panel.set_status, "timeout")
+                                    continue
+                                with conversation_lock:
+                                    repeated = self.is_repeated_response(result, conversation)
+                                if self.is_pass_response(result) or repeated:
+                                    self.queue_ui(
+                                        self.display_message,
+                                        panel,
+                                        session.name,
+                                        "PASS",
+                                        "system",
+                                    )
+                                    self.queue_ui(panel.set_status, "done")
+                                    continue
 
-                            conversation.append(f"{session.name}: {result}")
-                            self.after(0, self.display_message, panel, session.name, result)
-                            self.after(0, panel.set_status, "ready")
+                                with conversation_lock:
+                                    conversation.append(f"{session.name}: {result}")
+                                    self.trim_conversation(conversation)
+                                self.queue_ui(self.display_message, panel, session.name, result)
+                                self.queue_ui(panel.set_status, "ready")
+                    finally:
+                        cancel_pending = self.stop_event.is_set()
+                        executor.shutdown(wait=False, cancel_futures=cancel_pending)
+                    if self.stop_event.is_set():
+                        break
 
                 round_index += 1
 
             status = "Stopped" if self.stop_event.is_set() else "Conversation complete"
-            self.after(0, self.status_var.set, status)
-            self.after(0, self.display_event, status)
+            self.queue_ui(self.status_var.set, status)
+            self.queue_ui(self.display_event, status)
         except ChatError as exc:
             for panel in panels:
-                self.after(0, panel.set_status, "ready")
-            self.after(0, self.show_worker_error, str(exc))
+                self.queue_ui(panel.set_status, "ready")
+            self.queue_ui(self.show_worker_error, str(exc))
         finally:
-            self.after(0, self.finish_work)
+            self.queue_ui(self.finish_work)
 
     def finish_work(self) -> None:
         self.group_chat_running = False
@@ -760,7 +872,10 @@ class AIChatApp(tk.Tk):
         webbrowser.open(f"{base_url}/#/")
 
     def close(self) -> None:
+        self.closing = True
         self.stop_event.set()
+        while not self.ui_events.empty():
+            self.ui_events.get_nowait()
         self.destroy()
 
 

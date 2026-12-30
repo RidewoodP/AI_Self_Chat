@@ -1,5 +1,7 @@
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app import AIChatApp, MAX_CHATTERS, MIN_CHATTERS
@@ -54,6 +56,29 @@ class GroupDiscussionTests(unittest.TestCase):
 
         self.assertFalse(AIChatApp.is_pass_response("I have an additional point."))
 
+    def test_concurrency_summary_tracks_live_selection(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            app.concurrent_requests.set(3)
+            app.update_settings_summary()
+
+            self.assertIn("concurrent requests 3", app.settings_summary.get())
+        finally:
+            app.destroy()
+
+    def test_worker_ui_updates_are_ignored_after_close(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        app.closing = True
+        callback = Mock()
+
+        app.queue_ui(callback, "ignored")
+
+        callback.assert_not_called()
+        self.assertTrue(app.ui_events.empty())
+        app.destroy()
+
     def test_participant_limits_use_constants(self) -> None:
         app = AIChatApp()
         app.withdraw()
@@ -102,6 +127,90 @@ class GroupDiscussionTests(unittest.TestCase):
 
             for session in sessions:
                 session.send.assert_called_once()
+        finally:
+            app.destroy()
+
+    def test_transcripts_keep_only_configured_visible_messages(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            app.panels[0].visible_message_limit = 2
+            app.panels[0].append_message("AI", "first")
+            app.panels[0].append_message("AI", "second")
+            app.panels[0].append_message("AI", "third")
+
+            text = app.panels[0].transcript.get("1.0", "end")
+            self.assertNotIn("first", text)
+            self.assertIn("second", text)
+            self.assertIn("third", text)
+            self.assertEqual(len(app.panels[0].messages), 2)
+        finally:
+            app.destroy()
+
+    def test_request_uses_latest_context_after_delay(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            session = Mock()
+            session.name = "AI One"
+            session.send.return_value = "Reply"
+            conversation = ["Topic: Initial"]
+            lock = threading.Lock()
+
+            worker = threading.Thread(
+                target=app._send_group_request,
+                args=(app.panels[0], session, "Topic", conversation, lock, 0.05),
+            )
+            worker.start()
+            with lock:
+                conversation.append("User: New context arrived")
+            worker.join(timeout=1)
+
+            prompt = session.send.call_args.args[0]
+            self.assertIn("User: New context arrived", prompt)
+        finally:
+            app.destroy()
+
+    def test_stop_cancels_request_before_it_starts(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            session = Mock()
+            session.name = "AI One"
+            app.stop_event.set()
+
+            result = app._send_group_request(
+                app.panels[0],
+                session,
+                "Topic",
+                ["Topic: Topic"],
+                threading.Lock(),
+                1.0,
+            )
+
+            self.assertIsNone(result)
+            session.send.assert_not_called()
+        finally:
+            app.destroy()
+
+    def test_log_rotation_retains_configured_backups(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "chat.log"
+                path.write_text("x" * 100, encoding="utf-8")
+                app.config["logging"].update(
+                    {"enabled": True, "path": str(path), "max_bytes": 20, "backups": 2}
+                )
+                app.log_enabled.set(True)
+                app.log_path.set(str(path))
+
+                app.write_log("first")
+                app.write_log("second")
+
+                self.assertTrue(path.exists())
+                self.assertTrue(path.with_name("chat.log.1").exists())
         finally:
             app.destroy()
 

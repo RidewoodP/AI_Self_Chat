@@ -21,6 +21,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "starting_topic": "Discuss whether AI is a pro or con for humanity.",
         "rounds": 8,
         "recent_messages_per_request": 30,
+        "max_in_memory_messages": 500,
+        "max_visible_messages": 500,
     },
     "ai": {
         "base_url": "http://127.0.0.1:8000",
@@ -34,6 +36,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "logging": {
         "enabled": False,
         "path": "ai_chat.log",
+        "max_bytes": 5_000_000,
+        "backups": 3,
     },
     "participants": [
         {
@@ -120,11 +124,20 @@ def validate_config(config: dict[str, Any], config_path: Path) -> dict[str, Any]
         chat.get("initial_chatters"), 2, 2, chat["max_chatters"]
     )
     chat["max_concurrent_requests"] = _integer(
-        chat.get("max_concurrent_requests"), 2, 1, chat["max_chatters"]
+        chat.get("max_concurrent_requests"),
+        DEFAULT_CONFIG["chat"]["max_concurrent_requests"],
+        1,
+        min(6, chat["max_chatters"]),
     )
     chat["rounds"] = _integer(chat.get("rounds"), 8, 0, 1_000_000)
     chat["recent_messages_per_request"] = _integer(
         chat.get("recent_messages_per_request"), 30, 1, 10_000
+    )
+    chat["max_in_memory_messages"] = _integer(
+        chat.get("max_in_memory_messages"), 500, 10, 100_000
+    )
+    chat["max_visible_messages"] = _integer(
+        chat.get("max_visible_messages"), 500, 10, 100_000
     )
     chat["starting_topic"] = _string(
         chat.get("starting_topic"), DEFAULT_CONFIG["chat"]["starting_topic"]
@@ -145,8 +158,10 @@ def validate_config(config: dict[str, Any], config_path: Path) -> dict[str, Any]
     )
 
     logging = config["logging"]
-    logging["enabled"] = bool(logging.get("enabled", False))
+    logging["enabled"] = _boolean(logging.get("enabled"), False)
     logging["path"] = _string(logging.get("path"), "ai_chat.log")
+    logging["max_bytes"] = _integer(logging.get("max_bytes"), 5_000_000, 1_000, 1_000_000_000)
+    logging["backups"] = _integer(logging.get("backups"), 3, 0, 20)
     log_path = Path(logging["path"])
     if not log_path.is_absolute():
         logging["path"] = str((config_path.parent / log_path).resolve())
@@ -180,6 +195,18 @@ def _integer(value: Any, default: int, minimum: int, maximum: int) -> int:
         return max(minimum, min(int(value), maximum))
     except (TypeError, ValueError):
         return default
+
+
+def _boolean(value: Any, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().casefold()
+        if normalized in {"true", "1", "yes", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "off"}:
+            return False
+    return default
 
 
 def _number(value: Any, default: float, minimum: float, maximum: float) -> float:

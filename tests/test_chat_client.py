@@ -74,20 +74,21 @@ class ChatSessionTests(unittest.TestCase):
 
         self.assertEqual(second.messages, [])
 
-    def test_extracts_reasoning_content_when_content_is_empty(self) -> None:
+    def test_does_not_expose_reasoning_content_when_content_is_empty(self) -> None:
         response = {
             "choices": [
                 {
                     "message": {
                         "role": "assistant",
                         "content": "",
-                        "reasoning_content": "Reasoned answer",
+                        "reasoning_content": "Internal chain of thought",
                     }
                 }
             ]
         }
 
-        self.assertEqual(ChatSession._extract_assistant_message(response), "Reasoned answer")
+        with self.assertRaisesRegex(ChatError, "no final content"):
+            ChatSession._extract_assistant_message(response)
 
     def test_rejects_empty_message(self) -> None:
         with self.assertRaises(ChatError):

@@ -11,6 +11,8 @@
     "chat.starting_topic": "Text initially shown in the Starting topic field.",
     "chat.rounds": "Initial round count. Use 0 for unlimited rounds.",
     "chat.recent_messages_per_request": "Maximum number of shared group messages supplied to each AI request.",
+    "chat.max_in_memory_messages": "Maximum shared conversation entries retained in memory during unlimited chats.",
+    "chat.max_visible_messages": "Maximum messages retained in each visible transcript before older UI entries are removed.",
     "ai.base_url": "Default OpenAI-compatible server URL for every participant.",
     "ai.model": "Optional default model ID sent to the server. Use an empty string for server default.",
     "ai.timeout_seconds": "Maximum seconds to wait for one AI response. A timed-out participant is skipped and the group moves to the next participant.",
@@ -20,6 +22,8 @@
     "ai.reasoning_effort": "Reasoning effort: low, medium, or high where supported by the server.",
     "logging.enabled": "Start with output logging enabled when true.",
     "logging.path": "Log file path. Relative paths are resolved beside config.json.",
+    "logging.max_bytes": "Rotate the log when it reaches this byte size.",
+    "logging.backups": "Number of rotated log files to retain. Use 0 to restart the log when max_bytes is reached.",
     "participants": "Optional ordered array of participant defaults. Omitted entries use generated names and a neutral persona.",
     "participants[].name": "Display name for this participant.",
     "participants[].persona": "System instruction defining this participant's role and behavior.",
@@ -40,7 +44,9 @@
     "max_concurrent_requests": 3,
     "starting_topic": "Discuss whether AI is a pro or con for humanity.",
     "rounds": 8,
-    "recent_messages_per_request": 30
+    "recent_messages_per_request": 30,
+    "max_in_memory_messages": 500,
+    "max_visible_messages": 500
   },
   "ai": {
     "base_url": "http://127.0.0.1:8000",
@@ -53,7 +59,9 @@
   },
   "logging": {
     "enabled": false,
-    "path": "ai_chat.log"
+    "path": "ai_chat.log",
+    "max_bytes": 5000000,
+    "backups": 3
   },
   "participants": [
     {
