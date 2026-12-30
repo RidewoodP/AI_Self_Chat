@@ -2,6 +2,7 @@
 
 A compact Python/Tkinter desktop app for 2 or more independent AI chat sessions, limited by the configured `max_chatters` value. It can alternate responses among all active participants so the AIs converse with one another.
 
+
 ## Requirements
 
 - Python 3.11 or newer with Tkinter support
