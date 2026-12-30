@@ -71,6 +71,7 @@ class GroupDiscussionTests(unittest.TestCase):
                 call for call in display_message.call_args_list if "TIMED OUT" in call.args[2]
             ]
             self.assertEqual(len(timeout_messages), 1)
+            self.assertFalse(timeout_messages[0].args[4])
         finally:
             app.destroy()
 

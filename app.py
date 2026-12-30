@@ -422,10 +422,12 @@ class AIChatApp(tk.Tk):
         speaker: str,
         message: str,
         tag: str | None = None,
+        log_output: bool = True,
     ) -> None:
         panel.append_message(speaker, message, tag, log_output=False)
         self.global_view.append_message(speaker, message, tag)
-        self.log_message(panel, speaker, message)
+        if log_output:
+            self.log_message(panel, speaker, message)
 
     def log_message(self, panel: ChatPanel, speaker: str, message: str) -> None:
         panel_name = panel.name_var.get().strip() or panel.cget("text")
@@ -548,6 +550,7 @@ class AIChatApp(tk.Tk):
                             session.name,
                             f"TIMED OUT: {exc}",
                             "system",
+                            False,
                         )
                         continue
                     if self.is_pass_response(response):
