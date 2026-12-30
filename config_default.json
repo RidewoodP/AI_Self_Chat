@@ -1,0 +1,92 @@
+{
+  "_comments": {
+    "window.title": "Window title shown in the title bar.",
+    "window.width": "Initial window width in pixels.",
+    "window.height": "Initial window height in pixels.",
+    "window.minimum_width": "Minimum allowed window width in pixels.",
+    "window.minimum_height": "Minimum allowed window height in pixels.",
+    "chat.max_chatters": "Maximum selectable AI participants. Minimum is always 2.",
+    "chat.initial_chatters": "Initial selected participant count, clamped between 2 and max_chatters.",
+    "chat.max_concurrent_requests": "Initial value for the Concurrent requests dropdown. Runtime choices are 1 to 6; values above 2 may adversely affect the AI server.",
+    "chat.starting_topic": "Text initially shown in the Starting topic field.",
+    "chat.rounds": "Initial round count. Use 0 for unlimited rounds.",
+    "chat.recent_messages_per_request": "Maximum number of shared group messages supplied to each AI request.",
+    "chat.max_in_memory_messages": "Maximum shared conversation entries retained in memory during unlimited chats.",
+    "chat.max_visible_messages": "Maximum messages retained in each visible transcript before older UI entries are removed.",
+    "ai.base_url": "Default OpenAI-compatible server URL for every participant.",
+    "ai.model": "Optional default model ID sent to the server. Use an empty string for server default.",
+    "ai.timeout_seconds": "Maximum seconds to wait for one AI response. A timed-out participant is skipped and the group moves to the next participant.",
+    "ai.max_context_tokens": "Maximum estimated total context tokens per request.",
+    "ai.max_output_tokens": "Tokens reserved for each AI response; must be below max_context_tokens.",
+    "ai.temperature": "Sampling temperature from 0.0 to 2.0.",
+    "ai.reasoning_effort": "Reasoning effort: low, medium, or high where supported by the server.",
+    "logging.enabled": "Start with output logging enabled when true.",
+    "logging.path": "Log file path. Relative paths are resolved beside config.json.",
+    "logging.max_bytes": "Rotate the log when it reaches this byte size.",
+    "logging.backups": "Number of rotated log files to retain. Use 0 to restart the log when max_bytes is reached.",
+    "participants": "Optional ordered array of participant defaults. Omitted entries use generated names and a neutral persona.",
+    "participants[].name": "Display name for this participant.",
+    "participants[].persona": "System instruction defining this participant's role and behavior.",
+    "participants[].base_url": "Optional participant-specific OpenAI-compatible server URL; defaults to ai.base_url.",
+    "participants[].model": "Optional participant-specific model ID; defaults to ai.model.",
+    "fallbacks": "Missing or invalid values fall back to application defaults. MIN_CHATTERS is fixed at 2 and cannot be configured. The _comments object is documentation only and is ignored by the app."
+  },
+  "window": {
+    "title": "AI Chat Room",
+    "width": 1100,
+    "height": 1060,
+    "minimum_width": 820,
+    "minimum_height": 580
+  },
+  "chat": {
+    "max_chatters": 6,
+    "initial_chatters": 2,
+    "max_concurrent_requests": 2,
+    "starting_topic": "Discuss whether AI is a pro or con for humanity.",
+    "rounds": 8,
+    "recent_messages_per_request": 30,
+    "max_in_memory_messages": 500,
+    "max_visible_messages": 500
+  },
+  "ai": {
+    "base_url": "http://127.0.0.1:8000",
+    "model": "",
+    "timeout_seconds": 30,
+    "max_context_tokens": 20000,
+    "max_output_tokens": 8192,
+    "temperature": 2.0,
+    "reasoning_effort": "low"
+  },
+  "logging": {
+    "enabled": false,
+    "path": "ai_chat.log",
+    "max_bytes": 5000000,
+    "backups": 3
+  },
+  "participants": [
+    {
+      "name": "AI One",
+      "persona": "You are curious, concise, and willing to challenge weak assumptions. Provide minimal sentence answers"
+    },
+    {
+      "name": "AI Two",
+      "persona": "You are analytical, pragmatic, and ask precise follow-up questions. Provide minimal sentence answers"
+    },
+    {
+      "name": "AI Three",
+      "persona": "You are creative, constructive, and introduce useful alternatives. Provide minimal sentence answers"
+    },
+    {
+      "name": "AI Four",
+      "persona": "You look for risks, edge cases, and unsupported claims. Provide minimal sentence answers"
+    },
+    {
+      "name": "AI Five",
+      "persona": "You synthesise differing viewpoints into clear conclusions. Provide minimal sentence answers"
+    },
+    {
+      "name": "AI Six",
+      "persona": "You focus on concrete examples and testable next actions. Provide minimal sentence answers"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import random
 import re
+import shutil
 import sys
 import threading
 import tkinter as tk
@@ -28,6 +29,7 @@ MIN_CHATTERS = 2
 MAX_CHATTERS = 6
 CHATTER_START_DELAY_MAX_SECONDS = 2.0
 CONFIG_PATH = Path(__file__).with_name("config.json")
+DEFAULT_CONFIG_PATH = Path(__file__).with_name("config_default.json")
 
 
 class ChatPanel(ttk.LabelFrame):
@@ -971,9 +973,26 @@ class AIChatApp(tk.Tk):
         self.destroy()
 
 
+def ensure_config_file() -> None:
+    if CONFIG_PATH.exists():
+        return
+    try:
+        shutil.copyfile(DEFAULT_CONFIG_PATH, CONFIG_PATH)
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"Unable to create {CONFIG_PATH.name}: {DEFAULT_CONFIG_PATH.name} is missing."
+        ) from exc
+    except OSError as exc:
+        raise RuntimeError(f"Unable to create {CONFIG_PATH.name}: {exc}") from exc
+
+
 def main() -> None:
     try:
+        ensure_config_file()
         app = AIChatApp()
+    except RuntimeError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
     except tk.TclError as exc:
         message = str(exc)
         if "no display name" not in message.lower() and "couldn't connect to display" not in message.lower():
