@@ -26,7 +26,37 @@ sudo pacman -S tk
 
 The app reads `config.json` from the same directory as `app.py`. A missing, partial, or invalid file falls back to the built-in defaults; malformed JSON is reported in a warning dialog. The `_comments` object inside `config.json` documents every supported setting and is ignored by the loader.
 
-The configuration covers window sizing, participant limits and defaults, the starting topic and rounds, AI endpoint/model and generation limits, logging, and per-participant overrides. `MIN_CHATTERS` remains fixed at 2. To keep local server paths or sensitive settings private, replace or omit values as needed; do not commit credentials to the repository.
+Below is a concise reference of the most common configuration options along with their default values. For a full list, see the `_comments` section in the bundled `config.json`.
+
+| Section | Setting | Default | Description |
+|---------|---------|---------|-------------|
+| **window** | `title` | *AI Chat Room* | Window title shown in the title bar. |
+| | `width` | 1100 | Initial window width in pixels. |
+| | `height` | 760 | Initial window height in pixels. |
+| | `minimum_width` | 820 | Minimum allowed window width in pixels. |
+| | `minimum_height` | 580 | Minimum allowed window height in pixels. |
+| **chat** | `max_chatters` | 6 | Maximum selectable AI participants. |
+| | `initial_chatters` | 2 | Initial selected participant count, clamped between 2 and `max_chatters`. |
+| | `max_concurrent_requests` | 3 | Initial value for the Concurrent requests dropdown. Runtime choices are 1‑6; values above 2 may adversely affect the AI server. |
+| | `starting_topic` | *Discuss whether AI is a pro or con for humanity.* | Text initially shown in the Starting topic field. |
+| | `rounds` | 8 | Initial round count. Use 0 for unlimited rounds. |
+| | `recent_messages_per_request` | 30 | Maximum number of shared group messages supplied to each AI request. |
+| | `max_in_memory_messages` | 500 | Maximum shared conversation entries retained in memory during unlimited chats. |
+| | `max_visible_messages` | 500 | Maximum messages retained in each visible transcript before older UI entries are removed. |
+| **ai** | `base_url` | *http://127.0.0.1:8000* | Default OpenAI‑compatible server URL for every participant. |
+| | `model` | *(empty string)* | Optional default model ID sent to the server; use an empty string for server default. |
+| | `timeout_seconds` | 30 | Maximum seconds to wait for one AI response. A timed‑out participant is skipped and the group moves to the next participant. |
+| | `max_context_tokens` | 20000 | Maximum estimated total context tokens per request. |
+| | `max_output_tokens` | 8192 | Tokens reserved for each AI response; must be below `max_context_tokens`. |
+| | `temperature` | 2.0 | Sampling temperature from 0.0 to 2.0. |
+| | `reasoning_effort` | *low* | Reasoning effort: low, medium, or high where supported by the server. |
+| **logging** | `enabled` | false | Start with output logging enabled when true. |
+| | `path` | *ai_chat.log* | Log file path. Relative paths are resolved beside config.json. |
+| | `max_bytes` | 5000000 | Rotate the log when it reaches this byte size. |
+| | `backups` | 3 | Number of rotated log files to retain. Use 0 to restart the log when max_bytes is reached. |
+| **participants** | *(array)* | See bundled example | Optional ordered array of participant defaults. Omitted entries use generated names and a neutral persona. Each entry may override any of the `ai.*` settings for that participant. |
+
+The configuration covers window sizing, participant limits and defaults, the starting topic and rounds, AI endpoint/model and generation limits, logging, and per‑participant overrides. `MIN_CHATTERS` remains fixed at 2. To keep local server paths or sensitive settings private, replace or omit values as needed; do not commit credentials to the repository.
 
 ## Run
 
