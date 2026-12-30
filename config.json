@@ -52,10 +52,10 @@
     "base_url": "http://127.0.0.1:8000",
     "model": "",
     "timeout_seconds": 30,
-    "max_context_tokens": 60000,
+    "max_context_tokens": 20000,
     "max_output_tokens": 8192,
-    "temperature": 1.0,
-    "reasoning_effort": "high"
+    "temperature": 2.0,
+    "reasoning_effort": "low"
   },
   "logging": {
     "enabled": false,

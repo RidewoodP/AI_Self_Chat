@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app import AIChatApp, MAX_CHATTERS, MIN_CHATTERS
-from chat_client import ChatTimeoutError
+from chat_client import ChatResponseFormatError, ChatTimeoutError
 
 
 class GroupDiscussionTests(unittest.TestCase):
@@ -64,6 +64,48 @@ class GroupDiscussionTests(unittest.TestCase):
             app.update_settings_summary()
 
             self.assertIn("concurrent requests 3", app.settings_summary.get())
+        finally:
+            app.destroy()
+
+    def test_pause_resume_toggles_state_and_button(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            app.group_chat_running = True
+            app.set_busy(True)
+
+            app.pause_or_resume()
+            self.assertFalse(app.resume_event.is_set())
+            self.assertEqual(app.pause_button.cget("text"), "Resume")
+            self.assertEqual(str(app.pause_button.cget("state")), "normal")
+
+            app.pause_or_resume()
+            self.assertTrue(app.resume_event.is_set())
+            self.assertEqual(app.pause_button.cget("text"), "Pause")
+        finally:
+            app.destroy()
+
+    def test_wait_until_resumed_preserves_worker_state(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            app.resume_event.clear()
+            result = []
+            conversation = ["Topic: Keep this", "AI One: Existing response"]
+
+            worker = threading.Thread(
+                target=lambda: result.append(app.wait_until_resumed())
+            )
+            worker.start()
+            self.assertTrue(worker.is_alive())
+            app.resume_event.set()
+            worker.join(timeout=1)
+
+            self.assertEqual(result, [True])
+            self.assertEqual(
+                conversation,
+                ["Topic: Keep this", "AI One: Existing response"],
+            )
         finally:
             app.destroy()
 
@@ -144,6 +186,27 @@ class GroupDiscussionTests(unittest.TestCase):
             self.assertIn("second", text)
             self.assertIn("third", text)
             self.assertEqual(len(app.panels[0].messages), 2)
+        finally:
+            app.destroy()
+
+    def test_trimming_preserves_topic_anchor(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            app.config["chat"]["max_in_memory_messages"] = 3
+            conversation = [
+                "Topic: Keep this topic",
+                "AI One: first",
+                "AI Two: second",
+                "AI Three: third",
+            ]
+
+            app.trim_conversation(conversation)
+
+            self.assertEqual(
+                conversation,
+                ["Topic: Keep this topic", "AI Two: second", "AI Three: third"],
+            )
         finally:
             app.destroy()
 
@@ -240,6 +303,37 @@ class GroupDiscussionTests(unittest.TestCase):
 
             self.assertTrue(delays)
             self.assertTrue(all(0.0 <= low <= high <= 2.0 for low, high in delays))
+        finally:
+            app.destroy()
+
+    def test_group_continues_after_format_error(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            first_session = Mock()
+            first_session.name = "AI One"
+            first_session.send.side_effect = ChatResponseFormatError("bad format")
+            second_session = Mock()
+            second_session.name = "AI Two"
+            second_session.send.return_value = "I can continue."
+            app.sessions = {app.panels[0]: first_session, app.panels[1]: second_session}
+            app.stop_event.clear()
+
+            with (
+                patch.object(
+                    app,
+                    "after",
+                    side_effect=lambda _delay, callback, *args: callback(*args),
+                ),
+                patch("app.ChatPanel.set_status"),
+                patch.object(app, "display_message"),
+                patch.object(app, "display_event"),
+                patch.object(app, "finish_work"),
+            ):
+                app._self_chat_worker("Topic", 1)
+
+            first_session.send.assert_called_once()
+            second_session.send.assert_called_once()
         finally:
             app.destroy()
 

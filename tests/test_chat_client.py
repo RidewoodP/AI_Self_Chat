@@ -1,8 +1,10 @@
 import json
 import unittest
+from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 
-from chat_client import ChatError, ChatSession, ChatTimeoutError
+from chat_client import ChatError, ChatResponseFormatError, ChatSession, ChatTimeoutError
 
 
 class FakeResponse:
@@ -89,6 +91,63 @@ class ChatSessionTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ChatError, "no final content"):
             ChatSession._extract_assistant_message(response)
+
+    @patch("chat_client.urlopen")
+    def test_empty_final_content_retries_once_with_lower_reasoning(self, mock_urlopen) -> None:
+        mock_urlopen.side_effect = [
+            FakeResponse(
+                {"choices": [{"message": {"content": "", "reasoning_content": "hidden"}}]}
+            ),
+            FakeResponse(
+                {"choices": [{"message": {"content": "Final answer"}}]}
+            ),
+        ]
+
+        reply = ChatSession("AI One", reasoning_effort="high").send("Hello")
+
+        self.assertEqual(reply, "Final answer")
+        self.assertEqual(mock_urlopen.call_count, 2)
+        first_request = mock_urlopen.call_args_list[0].args[0]
+        retry_request = mock_urlopen.call_args_list[1].args[0]
+        self.assertEqual(json.loads(first_request.data)["reasoning_effort"], "high")
+        retry_payload = json.loads(retry_request.data)
+        self.assertEqual(retry_payload["reasoning_effort"], "low")
+        self.assertLessEqual(retry_payload["max_tokens"], 2_048)
+
+    @patch("chat_client.urlopen")
+    def test_output_format_error_retries_with_conservative_settings(self, mock_urlopen) -> None:
+        format_error = HTTPError(
+            "http://127.0.0.1:8000/v1/chat/completions",
+            500,
+            "Internal Server Error",
+            {},
+            BytesIO(
+                b'{"error":{"code":500,"message":"The model produced output that does not match the expected message format"}}'
+            ),
+        )
+        mock_urlopen.side_effect = [
+            format_error,
+            FakeResponse({"choices": [{"message": {"content": "Recovered answer"}}]}),
+        ]
+
+        reply = ChatSession("AI One", temperature=2.0, reasoning_effort="high").send("Hello")
+
+        self.assertEqual(reply, "Recovered answer")
+        retry_payload = json.loads(mock_urlopen.call_args_list[1].args[0].data)
+        self.assertEqual(retry_payload["temperature"], 0.2)
+        self.assertEqual(retry_payload["reasoning_effort"], "low")
+
+    @patch("chat_client.urlopen")
+    def test_empty_final_content_retries_only_once(self, mock_urlopen) -> None:
+        mock_urlopen.side_effect = [
+            FakeResponse({"choices": [{"message": {"content": ""}}]}),
+            FakeResponse({"choices": [{"message": {"content": ""}}]}),
+        ]
+
+        with self.assertRaisesRegex(ChatError, "no final content"):
+            ChatSession("AI One").send("Hello")
+
+        self.assertEqual(mock_urlopen.call_count, 2)
 
     def test_rejects_empty_message(self) -> None:
         with self.assertRaises(ChatError):

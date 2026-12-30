@@ -15,6 +15,14 @@ class ChatTimeoutError(ChatError):
     """Raised when an AI request exceeds its configured timeout."""
 
 
+class ChatEmptyContentError(ChatError):
+    """Raised when the server returns reasoning without final content."""
+
+
+class ChatResponseFormatError(ChatError):
+    """Raised when a model response cannot be parsed by the server's chat format."""
+
+
 @dataclass
 class ChatSession:
     name: str
@@ -49,8 +57,17 @@ class ChatSession:
         if self.model:
             payload["model"] = self.model
 
-        response_data = self._post(payload)
-        assistant_message = self._extract_assistant_message(response_data)
+        retry_payload = {
+            **payload,
+            "max_tokens": max(256, min(output_budget, 1_024)),
+            "temperature": min(self.temperature, 0.2),
+            "reasoning_effort": "low",
+        }
+        try:
+            response_data = self._post(payload)
+            assistant_message = self._extract_assistant_message(response_data)
+        except (ChatEmptyContentError, ChatResponseFormatError):
+            assistant_message = self._extract_assistant_message(self._post(retry_payload))
         self.messages.extend(
             [
                 {"role": "user", "content": message},
@@ -78,7 +95,18 @@ class ChatSession:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            normalized_detail = detail.casefold()
+            if exc.code == 500 and (
+                "does not match the expected" in normalized_detail
+                or ("format" in normalized_detail and "message" in normalized_detail)
+            ):
+                raise ChatResponseFormatError(
+                    "The model produced output in an invalid chat format."
+                ) from exc
             raise ChatError(f"AI server returned {exc.code}: {detail}") from exc
         except URLError as exc:
             if isinstance(exc.reason, TimeoutError):
@@ -179,6 +207,6 @@ class ChatSession:
         if isinstance(content, str) and content.strip():
             return content.strip()
 
-        raise ChatError(
+        raise ChatEmptyContentError(
             "The AI returned no final content. Increase max_tokens or lower the reasoning budget."
         )

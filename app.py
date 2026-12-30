@@ -14,7 +14,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Callable
 
-from chat_client import ChatError, ChatSession, ChatTimeoutError
+from chat_client import (
+    ChatError,
+    ChatResponseFormatError,
+    ChatSession,
+    ChatTimeoutError,
+)
 from config import load_config
 
 
@@ -137,14 +142,17 @@ class ChatPanel(ttk.LabelFrame):
         tag: str | None = None,
         log_output: bool = True,
     ) -> None:
+        removed = None
         self.messages.append((speaker, message, tag))
-        while len(self.messages) > self.visible_message_limit:
-            self.messages.popleft()
+        if len(self.messages) > self.visible_message_limit:
+            removed = self.messages.popleft()
+
         self.transcript.configure(state="normal")
-        self.transcript.delete("1.0", "end")
-        for stored_speaker, stored_message, stored_tag in self.messages:
-            self.transcript.insert("end", f"{stored_speaker}: ", "speaker")
-            self.transcript.insert("end", f"{stored_message}\n\n", stored_tag)
+        if removed is not None:
+            removed_text = f"{removed[0]}: {removed[1]}\n\n"
+            self.transcript.delete("1.0", f"1.0 + {len(removed_text)} chars")
+        self.transcript.insert("end", f"{speaker}: ", "speaker")
+        self.transcript.insert("end", f"{message}\n\n", tag)
         self.transcript.see("end")
         self.transcript.configure(state="disabled")
         if log_output:
@@ -204,14 +212,17 @@ class TranscriptView(ttk.LabelFrame):
         self.transcript.tag_configure("system", foreground="#666666", font=("TkDefaultFont", 9, "italic"))
 
     def append_message(self, speaker: str, message: str, tag: str | None = None) -> None:
+        removed = None
         self.messages.append((speaker, message, tag))
-        while len(self.messages) > self.visible_message_limit:
-            self.messages.popleft()
+        if len(self.messages) > self.visible_message_limit:
+            removed = self.messages.popleft()
+
         self.transcript.configure(state="normal")
-        self.transcript.delete("1.0", "end")
-        for stored_speaker, stored_message, stored_tag in self.messages:
-            self.transcript.insert("end", f"{stored_speaker}: ", "speaker")
-            self.transcript.insert("end", f"{stored_message}\n\n", stored_tag)
+        if removed is not None:
+            removed_text = f"{removed[0]}: {removed[1]}\n\n"
+            self.transcript.delete("1.0", f"1.0 + {len(removed_text)} chars")
+        self.transcript.insert("end", f"{speaker}: ", "speaker")
+        self.transcript.insert("end", f"{message}\n\n", tag)
         self.transcript.see("end")
         self.transcript.configure(state="disabled")
 
@@ -232,6 +243,8 @@ class AIChatApp(tk.Tk):
         self.minsize(int(window_config["minimum_width"]), int(window_config["minimum_height"]))
 
         self.stop_event = threading.Event()
+        self.resume_event = threading.Event()
+        self.resume_event.set()
         self.worker: threading.Thread | None = None
         self.closing = False
         self.group_chat_running = False
@@ -324,8 +337,15 @@ class AIChatApp(tk.Tk):
 
         self.start_button = ttk.Button(controls, text="Start conversation", command=self.start_self_chat)
         self.start_button.grid(row=0, column=4, padx=(0, 6))
+        self.pause_button = ttk.Button(
+            controls,
+            text="Pause",
+            command=self.pause_or_resume,
+            state="disabled",
+        )
+        self.pause_button.grid(row=0, column=5, padx=(0, 6))
         self.stop_button = ttk.Button(controls, text="Stop", command=self.stop_work, state="disabled")
-        self.stop_button.grid(row=0, column=5)
+        self.stop_button.grid(row=0, column=6)
 
         ttk.Checkbutton(controls, text="Log all output", variable=self.log_enabled).grid(
             row=1, column=0, sticky="w", padx=(0, 8), pady=(10, 0)
@@ -460,8 +480,10 @@ class AIChatApp(tk.Tk):
         self.global_view.append_message("You", message)
         self.log_event(f"User joined the conversation: {message}")
         self.stop_event.clear()
-        self.set_busy(True)
+        self.resume_event.set()
+        self.pause_button.configure(text="Pause")
         self.group_chat_running = True
+        self.set_busy(True)
         self.worker = threading.Thread(
             target=self._self_chat_worker,
             args=(f"User says: {message}", 1),
@@ -533,8 +555,10 @@ class AIChatApp(tk.Tk):
             f"Open AI discussion started with participants={len(self.panels)}, rounds={turns}"
         )
         self.stop_event.clear()
-        self.set_busy(True)
+        self.resume_event.set()
+        self.pause_button.configure(text="Pause")
         self.group_chat_running = True
+        self.set_busy(True)
         self.worker = threading.Thread(
             target=self._self_chat_worker,
             args=(topic, turns),
@@ -542,8 +566,21 @@ class AIChatApp(tk.Tk):
         )
         self.worker.start()
 
+    def pause_or_resume(self) -> None:
+        if not self.group_chat_running:
+            return
+        if self.resume_event.is_set():
+            self.resume_event.clear()
+            self.pause_button.configure(text="Resume")
+            self.status_var.set("Paused. Active requests may finish; no new requests will start.")
+        else:
+            self.resume_event.set()
+            self.pause_button.configure(text="Pause")
+            self.status_var.set("Resuming conversation...")
+
     def stop_work(self) -> None:
         self.stop_event.set()
+        self.resume_event.set()
         self.status_var.set("Stopping after the current response...")
         self.display_event("Stop requested")
 
@@ -629,9 +666,12 @@ class AIChatApp(tk.Tk):
 
     def trim_conversation(self, conversation: list[str]) -> None:
         limit = int(self.config["chat"]["max_in_memory_messages"])
-        overflow = len(conversation) - limit
-        if overflow > 0:
-            del conversation[:overflow]
+        if len(conversation) <= limit or not conversation:
+            return
+        if conversation[0].startswith("Topic: "):
+            conversation[:] = [conversation[0], *conversation[-(limit - 1) :]]
+        else:
+            conversation[:] = conversation[-limit:]
 
     def drain_user_messages(self, conversation: list[str]) -> None:
         while True:
@@ -713,6 +753,12 @@ class AIChatApp(tk.Tk):
                     return True
         return False
 
+    def wait_until_resumed(self) -> bool:
+        while not self.resume_event.is_set():
+            if self.stop_event.wait(0.05):
+                return False
+        return not self.stop_event.is_set()
+
     def _send_group_request(
         self,
         panel: ChatPanel,
@@ -722,7 +768,7 @@ class AIChatApp(tk.Tk):
         conversation_lock: threading.Lock,
         delay_seconds: float,
     ) -> str | None:
-        if self.stop_event.wait(delay_seconds):
+        if self.stop_event.wait(delay_seconds) or not self.wait_until_resumed():
             return None
         session.reset()
         with conversation_lock:
@@ -747,6 +793,14 @@ class AIChatApp(tk.Tk):
             CHATTER_START_DELAY_MAX_SECONDS,
             max(0.25, len(panels) / concurrency),
         )
+        deferred_updates: list[tuple[Callable[..., object], tuple[object, ...]]] = []
+
+        def queue_group_update(callback: Callable[..., object], *args: object) -> None:
+            if self.resume_event.is_set():
+                self.queue_ui(callback, *args)
+            else:
+                deferred_updates.append((callback, args))
+
         try:
             round_index = 0
             while rounds == 0 or round_index < rounds:
@@ -761,7 +815,12 @@ class AIChatApp(tk.Tk):
                 for batch_start in range(0, len(ordered_panels), concurrency):
                     if self.stop_event.is_set():
                         break
+                    if not self.wait_until_resumed():
+                        break
                     self.drain_user_messages(conversation)
+                    for callback, args in deferred_updates:
+                        self.queue_ui(callback, *args)
+                    deferred_updates.clear()
                     batch = ordered_panels[batch_start : batch_start + concurrency]
                     round_label = "unlimited" if rounds == 0 else str(rounds)
                     names = ", ".join(self.sessions[panel].name for panel in batch)
@@ -800,7 +859,7 @@ class AIChatApp(tk.Tk):
                                 session = self.sessions[panel]
                                 try:
                                     result = future.result()
-                                except ChatTimeoutError as exc:
+                                except (ChatTimeoutError, ChatResponseFormatError) as exc:
                                     result = exc
                                 except ChatError:
                                     raise
@@ -812,26 +871,29 @@ class AIChatApp(tk.Tk):
                                 if result is None:
                                     continue
                                 if isinstance(result, ChatTimeoutError):
-                                    self.queue_ui(panel.set_status, "timeout")
+                                    queue_group_update(panel.set_status, "timeout")
+                                    continue
+                                if isinstance(result, ChatResponseFormatError):
+                                    queue_group_update(panel.set_status, "done")
                                     continue
                                 with conversation_lock:
                                     repeated = self.is_repeated_response(result, conversation)
                                 if self.is_pass_response(result) or repeated:
-                                    self.queue_ui(
+                                    queue_group_update(
                                         self.display_message,
                                         panel,
                                         session.name,
                                         "PASS",
                                         "system",
                                     )
-                                    self.queue_ui(panel.set_status, "done")
+                                    queue_group_update(panel.set_status, "done")
                                     continue
 
                                 with conversation_lock:
                                     conversation.append(f"{session.name}: {result}")
                                     self.trim_conversation(conversation)
-                                self.queue_ui(self.display_message, panel, session.name, result)
-                                self.queue_ui(panel.set_status, "ready")
+                                queue_group_update(self.display_message, panel, session.name, result)
+                                queue_group_update(panel.set_status, "ready")
                     finally:
                         cancel_pending = self.stop_event.is_set()
                         executor.shutdown(wait=False, cancel_futures=cancel_pending)
@@ -839,6 +901,13 @@ class AIChatApp(tk.Tk):
                         break
 
                 round_index += 1
+
+            if not self.stop_event.is_set() and deferred_updates:
+                if not self.wait_until_resumed():
+                    raise ChatError("Conversation stopped while paused.")
+                for callback, args in deferred_updates:
+                    self.queue_ui(callback, *args)
+                deferred_updates.clear()
 
             status = "Stopped" if self.stop_event.is_set() else "Conversation complete"
             self.queue_ui(self.status_var.set, status)
@@ -852,6 +921,8 @@ class AIChatApp(tk.Tk):
 
     def finish_work(self) -> None:
         self.group_chat_running = False
+        self.resume_event.set()
+        self.pause_button.configure(text="Pause")
         self.set_busy(False)
 
     def set_busy(self, busy: bool) -> None:
@@ -860,6 +931,7 @@ class AIChatApp(tk.Tk):
         self.participant_dropdown.configure(state="disabled" if busy else "readonly")
         self.concurrent_dropdown.configure(state="disabled" if busy else "readonly")
         self.start_button.configure(state="disabled" if busy else "normal")
+        self.pause_button.configure(state="normal" if self.group_chat_running and busy else "disabled")
         self.stop_button.configure(state="normal" if busy else "disabled")
 
     def show_worker_error(self, message: str) -> None:
