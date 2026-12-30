@@ -23,6 +23,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "recent_messages_per_request": 30,
         "max_in_memory_messages": 500,
         "max_visible_messages": 500,
+        "chatter_log_height": 14,
     },
     "ai": {
         "base_url": "http://127.0.0.1:8000",
@@ -138,6 +139,9 @@ def validate_config(config: dict[str, Any], config_path: Path) -> dict[str, Any]
     )
     chat["max_visible_messages"] = _integer(
         chat.get("max_visible_messages"), 500, 10, 100_000
+    )
+    chat["chatter_log_height"] = _integer(
+        chat.get("chatter_log_height"), 14, 4, 100
     )
     chat["starting_topic"] = _string(
         chat.get("starting_topic"), DEFAULT_CONFIG["chat"]["starting_topic"]

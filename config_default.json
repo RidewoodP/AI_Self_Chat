@@ -13,6 +13,7 @@
     "chat.recent_messages_per_request": "Maximum number of shared group messages supplied to each AI request.",
     "chat.max_in_memory_messages": "Maximum shared conversation entries retained in memory during unlimited chats.",
     "chat.max_visible_messages": "Maximum messages retained in each visible transcript before older UI entries are removed.",
+    "chat.chatter_log_height": "Initial height in text rows of every chatter log window. Dragging one log divider resizes all chatter logs together.",
     "ai.base_url": "Default OpenAI-compatible server URL for every participant.",
     "ai.model": "Optional default model ID sent to the server. Use an empty string for server default.",
     "ai.timeout_seconds": "Maximum seconds to wait for one AI response. A timed-out participant is skipped and the group moves to the next participant.",
@@ -46,7 +47,8 @@
     "rounds": 8,
     "recent_messages_per_request": 30,
     "max_in_memory_messages": 500,
-    "max_visible_messages": 500
+    "max_visible_messages": 500,
+    "chatter_log_height": 14
   },
   "ai": {
     "base_url": "http://127.0.0.1:8000",

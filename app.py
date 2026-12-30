@@ -7,7 +7,6 @@ import shutil
 import sys
 import threading
 import tkinter as tk
-import webbrowser
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
@@ -42,8 +41,10 @@ class ChatPanel(ttk.LabelFrame):
         default_model: str,
         session_defaults: dict[str, object],
         visible_message_limit: int,
+        log_height: int,
         on_send: Callable[["ChatPanel"], None],
         on_log: Callable[["ChatPanel", str, str], None],
+        on_log_resize: Callable[["ChatPanel"], None],
     ) -> None:
         super().__init__(master, text=title, padding=10)
         self.on_send = on_send
@@ -104,26 +105,47 @@ class ChatPanel(ttk.LabelFrame):
             textvariable=self.context_var,
         ).grid(row=4, column=1, sticky="ew", pady=2)
 
+        self.log_pane = ttk.PanedWindow(self, orient="vertical")
+        self.log_pane.pack(fill="both", expand=True, pady=(10, 0))
         self.transcript = scrolledtext.ScrolledText(
-            self,
-            height=14,
+            self.log_pane,
+            height=log_height,
             wrap="word",
             state="disabled",
             padx=8,
             pady=8,
         )
-        self.transcript.pack(fill="both", expand=True, pady=(10, 8))
+        self.log_pane.add(self.transcript, weight=1)
         self.transcript.tag_configure("speaker", font=("TkDefaultFont", 9, "bold"))
         self.transcript.tag_configure("system", foreground="#666666", font=("TkDefaultFont", 9, "italic"))
 
-        composer = ttk.Frame(self)
-        composer.pack(fill="x")
+        composer = ttk.Frame(self.log_pane)
         composer.columnconfigure(0, weight=1)
+        self.log_pane.add(composer, weight=0)
         self.input = tk.Text(composer, height=3, wrap="word")
         self.input.grid(row=0, column=0, sticky="ew")
         self.input.bind("<Control-Return>", self._send_from_shortcut)
         self.send_button = ttk.Button(composer, text="Send", command=lambda: self.on_send(self))
         self.send_button.grid(row=0, column=1, sticky="ns", padx=(8, 0))
+        self.on_log_resize = on_log_resize
+        self.log_resize_after: str | None = None
+        self.log_pane.bind("<B1-Motion>", self.schedule_log_resize, add="+")
+        self.log_pane.bind("<ButtonRelease-1>", self.schedule_log_resize, add="+")
+
+    def schedule_log_resize(self, event: tk.Event[tk.Misc]) -> None:
+        if self.log_resize_after is not None:
+            self.after_cancel(self.log_resize_after)
+        self.log_resize_after = self.after_idle(self.apply_log_resize)
+
+    def apply_log_resize(self) -> None:
+        self.log_resize_after = None
+        self.on_log_resize(self)
+
+    def log_height_pixels(self) -> int:
+        return int(self.log_pane.sashpos(0))
+
+    def set_log_height_pixels(self, height: int) -> None:
+        self.log_pane.sashpos(0, max(0, height))
 
     def build_session(self) -> ChatSession:
         return ChatSession(
@@ -261,13 +283,14 @@ class AIChatApp(tk.Tk):
 
         heading = ttk.Frame(self, padding=(12, 12, 12, 4))
         heading.pack(fill="x")
-        ttk.Label(heading, text="AI Chat Room", font=("TkHeadingFont", 18, "bold")).pack(side="left")
-        ttk.Button(heading, text="Open Web Chat", command=self.open_web_chat).pack(side="right")
+        ttk.Label(heading, text="AI Chat Room", font=("TkHeadingFont", 18, "bold")).pack(anchor="w")
+        heading_controls = ttk.Frame(heading)
+        heading_controls.pack(anchor="w", pady=(6, 0))
         self.min_chatters = MIN_CHATTERS
         self.max_chatters = int(self.config["chat"]["max_chatters"])
         self.participant_count = tk.IntVar(value=int(self.config["chat"]["initial_chatters"]))
         self.participant_dropdown = ttk.Combobox(
-            heading,
+            heading_controls,
             values=tuple(range(self.min_chatters, self.max_chatters + 1)),
             textvariable=self.participant_count,
             width=4,
@@ -282,24 +305,24 @@ class AIChatApp(tk.Tk):
             )
         )
         self.concurrent_dropdown = ttk.Combobox(
-            heading,
+            heading_controls,
             values=(1, 2, 3, 4, 5, 6),
             textvariable=self.concurrent_requests,
             width=4,
             state="readonly",
         )
-        self.concurrent_dropdown.pack(side="right", padx=(0, 6))
-        ttk.Label(heading, text="Concurrent requests").pack(side="right", padx=(0, 6))
-        self.participant_dropdown.pack(side="right", padx=(0, 6))
-        ttk.Label(heading, text="AI participants").pack(side="right", padx=(0, 6))
+        ttk.Label(heading_controls, text="AI participants").pack(side="left", padx=(0, 6))
+        self.participant_dropdown.pack(side="left", padx=(0, 14))
+        ttk.Label(heading_controls, text="Concurrent requests").pack(side="left", padx=(0, 6))
+        self.concurrent_dropdown.pack(side="left")
 
         self.concurrency_warning = ttk.Label(
-            heading,
+            heading_controls,
             text="More than 2 may adversely affect the AI server.",
             foreground="#a33a00",
         )
 
-        self.concurrency_warning.pack(side="right", padx=(0, 6))
+        self.concurrency_warning.pack(side="left", padx=(14, 0))
         self.concurrent_dropdown.bind("<<ComboboxSelected>>", self.change_concurrency)
         self.update_concurrency_warning()
 
@@ -419,11 +442,19 @@ class AIChatApp(tk.Tk):
                 str(participant.get("model") or self.config["ai"]["model"]),
                 self.config["ai"],
                 int(self.config["chat"]["max_visible_messages"]),
+                int(self.config["chat"]["chatter_log_height"]),
                 self.send_manually,
                 self.log_message,
+                self.sync_chatter_log_heights,
             )
             self.panels.append(panel)
             self.panes.add(panel, weight=1)
+
+    def sync_chatter_log_heights(self, source: ChatPanel) -> None:
+        height = source.log_height_pixels()
+        for panel in self.panels:
+            if panel is not source:
+                panel.set_log_height_pixels(height)
 
     def show_config_warning(self) -> None:
         messagebox.showwarning("Configuration warning", "\n\n".join(self.config_warnings))
@@ -960,10 +991,6 @@ class AIChatApp(tk.Tk):
         self.status_var.set("Request failed")
         self.display_event(f"Request failed: {message}")
         messagebox.showerror("AI request failed", message)
-
-    def open_web_chat(self) -> None:
-        base_url = self.panels[0].endpoint_var.get().strip().rstrip("/")
-        webbrowser.open(f"{base_url}/#/")
 
     def close(self) -> None:
         self.closing = True

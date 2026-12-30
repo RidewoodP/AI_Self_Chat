@@ -44,6 +44,7 @@ Below is a concise reference of the most common configuration options along with
 | | `recent_messages_per_request` | 30 | Maximum number of shared group messages supplied to each AI request. |
 | | `max_in_memory_messages` | 500 | Maximum shared conversation entries retained in memory during unlimited chats. |
 | | `max_visible_messages` | 500 | Maximum messages retained in each visible transcript before older UI entries are removed. |
+| | `chatter_log_height` | 14 | Initial chatter log height in text rows. Dragging any chatter log divider updates every chatter log to the same height. |
 | **ai** | `base_url` | *http://127.0.0.1:8000* | Default OpenAI‑compatible server URL for every participant. |
 | | `model` | *(empty string)* | Optional default model ID sent to the server; use an empty string for server default. |
 | | `timeout_seconds` | 30 | Maximum seconds to wait for one AI response. A timed‑out participant is skipped and the group moves to the next participant. |
@@ -81,6 +82,7 @@ On Linux, a headless server without a graphical session can run tests and the AP
 - Use the **AI participants** dropdown to select between 2 and the configured `chat.max_chatters` limit.
 - Configure each AI pane with its own name, server URL, optional model ID, and role/persona.
 - Each AI pane shows only that participant's own prompts and replies; the **Global conversation** pane shows all messages and status events.
+- Drag the divider above the message composer in any AI pane to resize all chatter log windows together. `chat.chatter_log_height` controls their initial height.
 - Each request uses the configured token budget and reasoning/temperature settings. Internal `reasoning_content` is never displayed as a final answer; the app reports an error when the server returns no final content.
 - Context is conservatively estimated and trimmed from oldest history first. Structured prompt instructions and the immediately previous message are preserved before recent history is trimmed.
 - Type in any pane and select **Send**, or press `Ctrl+Enter`.
@@ -94,7 +96,6 @@ On Linux, a headless server without a graphical session can run tests and the AP
 - Select **Stop** to stop before the next participant request. A response already in progress completes before stopping.
 - Enable **Log all output** to append prompts, responses, system notices, errors, start/stop events, and completion status to the selected file. Timeout notices remain UI-only and are not logged.
 - Use **Choose log...** to select a `.log` or `.txt` destination. Logging is off by default. Logs rotate at `logging.max_bytes` and retain `logging.backups` older files.
-- Select **Open Web Chat** to open the server's `/#/` chat interface in the browser.
 
 Each AI pane displays only its own conversation while maintaining independent configuration and session state. The global pane displays the shared conversation in completion order. Visible transcripts and in-memory shared history are bounded by `chat.max_visible_messages` and `chat.max_in_memory_messages`, so unlimited rounds do not grow without limit.
 
