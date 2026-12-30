@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -34,6 +35,43 @@ class GroupDiscussionTests(unittest.TestCase):
 
             app.rebuild_panels(MIN_CHATTERS - 1)
             self.assertEqual(len(app.panels), MIN_CHATTERS)
+        finally:
+            app.destroy()
+
+    def test_group_sends_configured_requests_concurrently(self) -> None:
+        app = AIChatApp()
+        app.withdraw()
+        try:
+            barrier = threading.Barrier(2)
+
+            def respond(message: str) -> str:
+                barrier.wait(timeout=2)
+                return f"Response to {message[:5]}"
+
+            sessions = []
+            for index, panel in enumerate(app.panels):
+                session = Mock(name=f"session_{index}")
+                session.name = f"AI {index + 1}"
+                session.send.side_effect = respond
+                sessions.append(session)
+            app.sessions = dict(zip(app.panels, sessions))
+            app.config["chat"]["max_concurrent_requests"] = 2
+            app.stop_event.clear()
+
+            with (
+                patch.object(
+                    app,
+                    "after",
+                    side_effect=lambda _delay, callback, *args: callback(*args),
+                ),
+                patch.object(app, "display_message"),
+                patch.object(app, "display_event"),
+                patch.object(app, "finish_work"),
+            ):
+                app._self_chat_worker("Topic", 1)
+
+            for session in sessions:
+                session.send.assert_called_once()
         finally:
             app.destroy()
 

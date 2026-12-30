@@ -52,6 +52,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(warnings, [])
         self.assertEqual(config["chat"]["max_chatters"], 2)
         self.assertEqual(config["chat"]["initial_chatters"], 2)
+        self.assertEqual(config["chat"]["max_concurrent_requests"], 2)
         self.assertEqual(config["ai"]["temperature"], 2.0)
         self.assertEqual(config["ai"]["reasoning_effort"], "high")
         self.assertEqual(config["ai"]["max_output_tokens"], 99)

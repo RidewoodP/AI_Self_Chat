@@ -17,6 +17,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "chat": {
         "max_chatters": 6,
         "initial_chatters": 2,
+        "max_concurrent_requests": 2,
         "starting_topic": "Discuss whether AI is a pro or con for humanity.",
         "rounds": 8,
         "recent_messages_per_request": 30,
@@ -117,6 +118,9 @@ def validate_config(config: dict[str, Any], config_path: Path) -> dict[str, Any]
     chat["max_chatters"] = _integer(chat.get("max_chatters"), 6, 2, 100)
     chat["initial_chatters"] = _integer(
         chat.get("initial_chatters"), 2, 2, chat["max_chatters"]
+    )
+    chat["max_concurrent_requests"] = _integer(
+        chat.get("max_concurrent_requests"), 2, 1, chat["max_chatters"]
     )
     chat["rounds"] = _integer(chat.get("rounds"), 8, 0, 1_000_000)
     chat["recent_messages_per_request"] = _integer(

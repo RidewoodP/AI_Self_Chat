@@ -7,6 +7,7 @@
     "window.minimum_height": "Minimum allowed window height in pixels.",
     "chat.max_chatters": "Maximum selectable AI participants. Minimum is always 2.",
     "chat.initial_chatters": "Initial selected participant count, clamped between 2 and max_chatters.",
+    "chat.max_concurrent_requests": "Maximum AI requests sent at the same time during a group round. Clamped between 1 and max_chatters.",
     "chat.starting_topic": "Text initially shown in the Starting topic field.",
     "chat.rounds": "Initial round count. Use 0 for unlimited rounds.",
     "chat.recent_messages_per_request": "Maximum number of shared group messages supplied to each AI request.",
@@ -36,6 +37,7 @@
   "chat": {
     "max_chatters": 6,
     "initial_chatters": 2,
+    "max_concurrent_requests": 3,
     "starting_topic": "Discuss whether AI is a pro or con for humanity.",
     "rounds": 8,
     "recent_messages_per_request": 30

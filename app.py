@@ -4,6 +4,7 @@ import queue
 import threading
 import tkinter as tk
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -261,7 +262,8 @@ class AIChatApp(tk.Tk):
                 f"Per AI: {self.config['ai']['max_context_tokens']:,} context | "
                 f"{self.config['ai']['max_output_tokens']:,} output tokens | "
                 f"{self.config['ai']['reasoning_effort']} reasoning | "
-                f"temperature {self.config['ai']['temperature']}"
+                f"temperature {self.config['ai']['temperature']} | "
+                f"concurrent requests {self.config['chat']['max_concurrent_requests']}"
             ),
             foreground="#555555",
         ).grid(row=2, column=0, columnspan=6, sticky="w", pady=(8, 0))
@@ -528,54 +530,76 @@ class AIChatApp(tk.Tk):
     def _self_chat_worker(self, topic: str, rounds: int) -> None:
         panels = tuple(self.panels)
         conversation = [f"Topic: {topic}"]
+        concurrency = min(
+            int(self.config["chat"]["max_concurrent_requests"]),
+            len(panels),
+        )
         try:
             round_index = 0
             while rounds == 0 or round_index < rounds:
                 if self.stop_event.is_set():
                     break
                 self.drain_user_messages(conversation)
+                ordered_panels = [
+                    panels[(round_index + offset) % len(panels)]
+                    for offset in range(len(panels))
+                ]
 
-                for offset in range(len(panels)):
-                    if self.stop_event.is_set():
-                        break
-
+                for batch_start in range(0, len(ordered_panels), concurrency):
                     if self.stop_event.is_set():
                         break
                     self.drain_user_messages(conversation)
-                    panel = panels[(round_index + offset) % len(panels)]
-                    session = self.sessions[panel]
+                    batch = ordered_panels[batch_start : batch_start + concurrency]
+                    batch_conversation = list(conversation)
                     round_label = "unlimited" if rounds == 0 else str(rounds)
+                    names = ", ".join(self.sessions[panel].name for panel in batch)
                     self.after(
                         0,
                         self.status_var.set,
-                        f"Round {round_index + 1}/{round_label}: listening to {session.name}...",
+                        f"Round {round_index + 1}/{round_label}: waiting for {names}...",
                     )
-                    group_prompt = self.build_group_prompt(
-                        topic,
-                        conversation,
-                        session.name,
-                        int(self.config["chat"]["recent_messages_per_request"]),
-                    )
-                    session.reset()
-                    try:
-                        response = session.send(group_prompt)
-                    except ChatTimeoutError as exc:
-                        self.after(
-                            0,
-                            self.display_message,
-                            panel,
-                            session.name,
-                            f"TIMED OUT: {exc}",
-                            "system",
-                            False,
-                        )
-                        continue
-                    if self.is_pass_response(response):
-                        self.after(0, self.display_message, panel, session.name, "PASS", "system")
-                        continue
 
-                    conversation.append(f"{session.name}: {response}")
-                    self.after(0, self.display_message, panel, session.name, response)
+                    futures = {}
+                    with ThreadPoolExecutor(max_workers=len(batch)) as executor:
+                        for panel in batch:
+                            session = self.sessions[panel]
+                            session.reset()
+                            group_prompt = self.build_group_prompt(
+                                topic,
+                                batch_conversation,
+                                session.name,
+                                int(self.config["chat"]["recent_messages_per_request"]),
+                            )
+                            futures[executor.submit(session.send, group_prompt)] = panel
+
+                        responses = {}
+                        for future in as_completed(futures):
+                            panel = futures[future]
+                            session = self.sessions[panel]
+                            try:
+                                responses[panel] = (session, future.result())
+                            except ChatTimeoutError as exc:
+                                responses[panel] = (session, exc)
+
+                    for panel in batch:
+                        session, result = responses[panel]
+                        if isinstance(result, ChatTimeoutError):
+                            self.after(
+                                0,
+                                self.display_message,
+                                panel,
+                                session.name,
+                                f"TIMED OUT: {result}",
+                                "system",
+                                False,
+                            )
+                            continue
+                        if self.is_pass_response(result):
+                            self.after(0, self.display_message, panel, session.name, "PASS", "system")
+                            continue
+
+                        conversation.append(f"{session.name}: {result}")
+                        self.after(0, self.display_message, panel, session.name, result)
 
                 round_index += 1
 
